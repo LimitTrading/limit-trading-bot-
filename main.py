@@ -113,7 +113,7 @@ async def scanner_loop():
             logger.info(f"📊 Сканирую {len(symbols)} монет...")
             
             monthly_directions = {}
-            logger.info("📅 Сканирую Месяц...")
+            logger.info(" Сканирую Месяц...")
             
             signals_sent_count = 0
             symbols_filtered_no_data = 0
@@ -124,7 +124,7 @@ async def scanner_loop():
                 
                 df, source = get_market_multi(symbol, "1M")
                 if df is None:
-                    logger.info(f"    ️ Отфильтровано: нет данных с биржи")
+                    logger.info(f"    ⚠️ Отфильтровано: нет данных с биржи")
                     symbols_filtered_no_data += 1
                     continue
                 
@@ -156,9 +156,8 @@ async def scanner_loop():
                         logger.info(f"      📤 Отправлено пользователю {user_id}")
                         
                         # Сохраняем сделку в БД для мониторинга
-                        # Извлекаем цены из сообщения (упрощенно - берем из sig)
-                        # Для полноценной работы нужно передавать цены отдельно
-                        # Пока сохраняем базовую информацию
+                        await save_trade(user_id, sig['symbol'], sig['direction'], sig['entry'], sig['sl'], sig['tp'])
+                        logger.info(f"      💾 Сделка сохранена в БД: {sig['symbol']} {sig['direction']}")
                         
                         await log_signal(user_id)
                         signals_sent_count += 1
@@ -168,7 +167,7 @@ async def scanner_loop():
                 await asyncio.sleep(1.5)
                 await asyncio.sleep(0.3)
             
-            logger.info(" Сканирую Неделю...")
+            logger.info("📆 Сканирую Неделю...")
             
             for symbol in symbols:
                 logger.info(f"  🔎 {symbol}...")
@@ -189,7 +188,7 @@ async def scanner_loop():
                     continue
                 
                 if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
-                    logger.info(f"    ⚠️ Отфильтровано: конфликт с месячным трендом ({monthly_directions[symbol]})")
+                    logger.info(f"    ️ Отфильтровано: конфликт с месячным трендом ({monthly_directions[symbol]})")
                     continue
                 
                 logger.info(f"    ✅ НАЙДЕН: {sig['direction']}")
@@ -206,6 +205,10 @@ async def scanner_loop():
                         await bot.send_message(user_id, sig['message'], parse_mode='HTML')
                         logger.info(f"      📤 Отправлено пользователю {user_id}")
                         
+                        # Сохраняем сделку в БД для мониторинга
+                        await save_trade(user_id, sig['symbol'], sig['direction'], sig['entry'], sig['sl'], sig['tp'])
+                        logger.info(f"      💾 Сделка сохранена в БД: {sig['symbol']} {sig['direction']}")
+                        
                         await log_signal(user_id)
                         signals_sent_count += 1
                     except Exception as e:
@@ -214,11 +217,11 @@ async def scanner_loop():
                 await asyncio.sleep(1.5)
                 await asyncio.sleep(0.3)
             
-            logger.info(f"\n ИТОГИ ЦИКЛА:")
+            logger.info(f"\n📊 ИТОГИ ЦИКЛА:")
             logger.info(f"  ✅ Отправлено сигналов: {signals_sent_count}")
-            logger.info(f"  ️ Отфильтровано (нет данных): {symbols_filtered_no_data}")
+            logger.info(f"  ⚠️ Отфильтровано (нет данных): {symbols_filtered_no_data}")
             logger.info(f"  ❌ Отфильтровано (нет сигнала): {symbols_filtered_no_signal}")
-            logger.info(f"\n Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
+            logger.info(f"\n⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
             await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
             
         except Exception as e:
@@ -227,7 +230,7 @@ async def scanner_loop():
 
 async def monitor_trades():
     """Фоновая задача мониторинга сделок (проверка каждые 2 минуты)"""
-    await asyncio.sleep(15)  # Ждем запуска бота
+    await asyncio.sleep(15)
     logger.info("🔍 Мониторинг сделок запущен (проверка каждые 2 минуты)")
     
     while True:
@@ -262,7 +265,7 @@ async def monitor_trades():
                             hit_tp = True
                         elif current_price <= sl:
                             hit_sl = True
-                    else:  # SHORT
+                    else:
                         if current_price <= tp:
                             hit_tp = True
                         elif current_price >= sl:
@@ -290,10 +293,10 @@ async def monitor_trades():
                         await close_trade(trade['id'], 'hit_sl', 'loss', pnl)
                         
                         message = (
-                            f"🛑 <b>Сработал Стоп: {symbol}</b>\n"
+                            f" <b>Сработал Стоп: {symbol}</b>\n"
                             f"💸 PnL: {pnl:.2f}%\n"
                             f"📍 Вход: ${entry_price}\n"
-                            f"️ Стоп: ${sl}"
+                            f"🛡️ Стоп: ${sl}"
                         )
                         
                         try:
@@ -305,7 +308,7 @@ async def monitor_trades():
                         logger.info(f"    ⏳ Сделка активна, цена в диапазоне")
                 
                 except Exception as e:
-                    logger.error(f"  ❌ Ошибка мониторинга сделки {trade['id']}: {e}")
+                    logger.error(f"   Ошибка мониторинга сделки {trade['id']}: {e}")
             
             logger.info(f" Следующая проверка через {MONITOR_INTERVAL_MINUTES} мин")
             await asyncio.sleep(MONITOR_INTERVAL_MINUTES * 60)
