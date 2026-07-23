@@ -9,7 +9,7 @@ from database import (
     init_db, get_or_create_user, check_subscription, activate_trial, close_db,
     get_all_active_users, log_signal, get_signals_today,
     save_trade, get_active_trades, close_trade, 
-    get_bot_stats, add_subscription_manual, get_all_users_for_broadcast
+    get_bot_stats, add_subscription_manual, get_all_users_for_broadcast, get_top_referrers
 )
 from scanner import get_market_multi, add_indicators, find_best_signal, FALLBACK_SYMBOLS
 from keyboards import get_main_menu
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 bot = Bot(token=TG_BOT_TOKEN)
 dp = Dispatcher()
-
 HEADERS = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
 
 # ================= ОБРАБОТЧИКИ МЕНЮ =================
@@ -65,7 +64,6 @@ async def cmd_status(message: Message):
                 f"📅 Закончится: {sub_status['end_date'].strftime('%d.%m.%Y в %H:%M')}")
     else:
         text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка истекла. Продлите доступ в разделе 'Тарифы'."
-    
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
 @dp.message(F.text.in_({"👥 Рефералы", "Рефералы"}))
@@ -81,6 +79,21 @@ async def cmd_referral(message: Message):
         f"🏆 <b>Ежемесячный конкурс:</b>\n"
         f"Топ-1 реферер месяца получает 50 USDT на счет биржи (запускается администратором при достижении призового фонда)."
     )
+    await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+
+@dp.message(F.text.in_({"🏆 Топ рефереров", "Топ рефереров"}))
+async def cmd_leaderboard(message: Message):
+    top_users = await get_top_referrers(5)
+    if not top_users:
+        text = "🏆 <b>Топ рефереров этого месяца</b>\n\n🚀 Пока никто не занял призовое место. Стань первым и забери 50 USDT!"
+    else:
+        text = "🏆 <b>Топ рефереров этого месяца</b>\n\n"
+        medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
+        for i, user in enumerate(top_users):
+            name = user['username'] or f"User{user['user_id']}"
+            count = user['count']
+            text += f"{medals[i]} <b>{name}</b> — {count} оплат\n"
+        text += "\n💰 Победитель получит 50 USDT в конце месяца!"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
 @dp.message(F.text.in_({"💳 Тарифы", "Тарифы", "💳 Тарифы и оплата"}))
@@ -104,43 +117,27 @@ async def cmd_tariffs(message: Message):
 
 @dp.message(Command("admin_stats"))
 async def cmd_admin_stats(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    
+    if message.from_user.id != ADMIN_ID: return
     stats = await get_bot_stats()
-    text = (
-        f"📊 <b>Статистика бота Limit Trading</b>\n\n"
-        f"👥 Всего пользователей: <b>{stats['total']}</b>\n"
-        f"🔥 Активных триалов: <b>{stats['trial']}</b>\n"
-        f"💎 Активных подписок (Premium): <b>{stats['premium']}</b>\n\n"
-        f"💰 Призовой фонд для конкурса формируется из оплат."
-    )
+    text = (f"📊 <b>Статистика бота Limit Trading</b>\n\n"
+            f"👥 Всего пользователей: <b>{stats['total']}</b>\n"
+            f"🔥 Активных триалов: <b>{stats['trial']}</b>\n"
+            f"💎 Активных подписок (Premium): <b>{stats['premium']}</b>\n\n"
+            f"💰 Призовой фонд для конкурса формируется из оплат.")
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
 async def cmd_admin_add(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    
-    # Формат: /admin_add @username 30  или  /admin_add 123456789 30
+    if message.from_user.id != ADMIN_ID: return
     args = message.text.split()
     if len(args) != 3:
-        await message.answer("Использование: <code>/admin_add @username дни</code>\nПример: <code>/admin_add @roman 30</code>", parse_mode='HTML')
+        await message.answer("Использование: <code>/admin_add user_id дни</code>\nПример: <code>/admin_add 123456789 30</code>", parse_mode='HTML')
         return
-    
-    target = args[1]
     try:
+        user_id = int(args[1].replace('@', ''))
         days = int(args[2])
     except ValueError:
-        await message.answer("Количество дней должно быть числом.", parse_mode='HTML')
-        return
-
-    # Пытаемся получить user_id по юзернейму (через бота это сложно без базы, поэтому просим ID или делаем заглушку)
-    # Для простоты пока работаем по числовому ID, так как @username может не совпадать с тем, что в БД
-    try:
-        user_id = int(target.replace('@', ''))
-    except ValueError:
-        await message.answer("Пожалуйста, используйте числовой ID пользователя (его можно узнать через @userinfobot), а не @username.", parse_mode='HTML')
+        await message.answer("Пожалуйста, используйте числовой ID пользователя и число дней.", parse_mode='HTML')
         return
 
     new_end = await add_subscription_manual(user_id, days)
@@ -148,35 +145,28 @@ async def cmd_admin_add(message: Message):
 
 @dp.message(Command("admin_start_contest"))
 async def cmd_admin_start_contest(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    
+    if message.from_user.id != ADMIN_ID: return
     await message.answer("🚀 Начинаю рассылку о начале конкурса всем пользователям...")
-    
     users = await get_all_users_for_broadcast()
     success_count = 0
-    
     contest_text = (
         f"🏆 <b>КОНКУРС МЕСЯЦА НАЧАЛСЯ!</b>\n\n"
         f"У вас есть шанс получить <b>50 USDT</b> на свой счет биржи!\n\n"
         f"📌 <b>Условия:</b>\n"
         f"Пригласите как можно больше друзей по своей реферальной ссылке. Если они оплатят подписку, вы попадете в таблицу лидеров.\n"
         f"В конце месяца участник с наибольшим количеством ОПЛАЧЕННЫХ рефералов получит денежный приз!\n\n"
-        f"👥 Переходите в раздел <b>«Рефералы</b>», берите свою ссылку и начинайте зарабатывать!"
+        f"👥 Переходите в раздел <b>«Рефералы»</b>, берите свою ссылку и начинайте зарабатывать!"
     )
-    
     for user_id in users:
         try:
             await bot.send_message(user_id, contest_text, parse_mode='HTML')
             success_count += 1
-            await asyncio.sleep(0.1) # Небольшая задержка, чтобы не словить спам-блок от Telegram
+            await asyncio.sleep(0.1)
         except Exception:
-            pass # Игнорируем пользователей, которые заблокировали бота
-            
+            pass
     await message.answer(f"✅ Рассылка завершена. Сообщение получило {success_count} из {len(users)} пользователей.")
 
 # ================= СКРИПТЫ (Сканер и Мониторинг) =================
-# (Код сканера и мониторинга остается тем же, что и в предыдущем варианте)
 def get_current_price(symbol):
     try:
         url = f"https://open-api.bingx.com/openApi/swap/v2/quote/ticker?symbol={symbol}-USDT"
@@ -200,7 +190,6 @@ async def scanner_loop():
             if len(active_users) == 0:
                 await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
                 continue
-            
             logger.info(f"\n⏰ [{datetime.now().strftime('%H:%M')}] Цикл...")
             symbols = FALLBACK_SYMBOLS[:25]
             monthly_directions = {}
@@ -214,7 +203,6 @@ async def scanner_loop():
                 if len(df) == 0: continue
                 sig = find_best_signal(df, symbol, "1M", source)
                 if sig is None: continue
-                
                 monthly_directions[symbol] = sig['direction']
                 logger.info(f"    ✅ НАЙДЕН: {sig['direction']}")
                 for user_id in active_users:
@@ -236,7 +224,6 @@ async def scanner_loop():
                 sig = find_best_signal(df, symbol, "1W", source)
                 if sig is None: continue
                 if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]: continue
-                
                 logger.info(f"    ✅ НАЙДЕН: {sig['direction']}")
                 for user_id in active_users:
                     try:
@@ -247,7 +234,6 @@ async def scanner_loop():
                         signals_sent_count += 1
                     except Exception as e: logger.error(f"❌ Ошибка отправки {user_id}: {e}")
                 await asyncio.sleep(1.5)
-            
             logger.info(f"✅ Отправлено сигналов: {signals_sent_count}")
             await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
         except Exception as e:
@@ -264,22 +250,18 @@ async def monitor_trades():
                 try:
                     current_price = get_current_price(trade['symbol'])
                     if current_price is None: continue
-                    
                     hit_tp = hit_sl = False
                     direction, tp, sl, entry = trade['direction'], float(trade['tp']), float(trade['sl']), float(trade['entry'])
-                    
                     if direction == 'LONG':
                         if current_price >= tp: hit_tp = True
                         elif current_price <= sl: hit_sl = True
                     else:
                         if current_price <= tp: hit_tp = True
                         elif current_price >= sl: hit_sl = True
-                    
                     if hit_tp or hit_sl:
                         pnl = abs((tp - entry) / entry * 100) if hit_tp else -abs((sl - entry) / entry * 100)
                         status, result = ('hit_tp', 'win') if hit_tp else ('hit_sl', 'loss')
                         await close_trade(trade['id'], status, result, pnl)
-                        
                         emoji = "🏆" if hit_tp else "🛑"
                         title = "Сработал Тейк" if hit_tp else "Сработал Стоп"
                         msg = f"{emoji} <b>{title}: {trade['symbol']}</b>\n💰 PnL: {'+' if hit_tp else ''}{pnl:.2f}%"
