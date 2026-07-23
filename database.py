@@ -147,43 +147,46 @@ async def close_trade(trade_id: int, status: str, result: str, pnl: float):
             UPDATE active_trades SET status = $1, result = $2, pnl_percent = $3, closed_at = NOW() WHERE id = $4
         ''', status, result, pnl, trade_id)
 
-# === АДМИНСКИЕ ФУНКЦИИ ===
+# === АДМИНСКИЕ И РЕФЕРАЛЬНЫЕ ФУНКЦИИ ===
 
 async def get_bot_stats():
-    """Получить статистику бота"""
     async with pool.acquire() as conn:
         now = datetime.now()
         total = await conn.fetchval('SELECT COUNT(*) FROM users')
         premium = await conn.fetchval('SELECT COUNT(*) FROM users WHERE subscription_end > $1', now)
-        trial = await conn.fetchval('''
-            SELECT COUNT(*) FROM users 
-            WHERE trial_used = TRUE AND trial_start + INTERVAL '3 days' > $1
-        ''', now)
+        trial = await conn.fetchval('SELECT COUNT(*) FROM users WHERE trial_used = TRUE AND trial_start + INTERVAL \'3 days\' > $1', now)
         return {'total': total, 'premium': premium, 'trial': trial}
 
 async def add_subscription_manual(user_id: int, days: int):
-    """Ручное добавление подписки админом"""
     async with pool.acquire() as conn:
-        # Проверяем, есть ли уже подписка, чтобы продлить её, а не перезаписать
         user = await conn.fetchrow('SELECT subscription_end FROM users WHERE user_id = $1', user_id)
         now = datetime.now()
-        
         if user and user['subscription_end'] and user['subscription_end'] > now:
             new_end = user['subscription_end'] + timedelta(days=days)
         else:
             new_end = now + timedelta(days=days)
-            
-        await conn.execute('''
-            UPDATE users SET subscription_end = $1, trial_used = TRUE 
-            WHERE user_id = $2
-        ''', new_end, user_id)
+        await conn.execute('UPDATE users SET subscription_end = $1, trial_used = TRUE WHERE user_id = $2', new_end, user_id)
         return new_end
 
 async def get_all_users_for_broadcast():
-    """Получить список всех ID для рассылки"""
     async with pool.acquire() as conn:
         rows = await conn.fetch('SELECT user_id FROM users')
         return [row['user_id'] for row in rows]
+
+async def get_top_referrers(limit: int = 5):
+    """Получить Топ рефереров текущего месяца (только оплативших)"""
+    async with pool.acquire() as conn:
+        current_month = datetime.now().strftime("%Y-%m")
+        rows = await conn.fetch('''
+            SELECT u.username, u.user_id, COUNT(r.id) as count
+            FROM users u
+            JOIN referrals r ON u.user_id = r.referrer_id
+            WHERE r.paid = TRUE AND TO_CHAR(r.paid_at, 'YYYY-MM') = $1
+            GROUP BY u.user_id, u.username
+            ORDER BY count DESC
+            LIMIT $2
+        ''', current_month, limit)
+        return [dict(row) for row in rows]
 
 async def close_db():
     global pool
