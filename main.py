@@ -7,6 +7,7 @@ from config import TG_BOT_TOKEN, ADMIN_ID
 from database import init_db, get_or_create_user, check_subscription, activate_trial, close_db, get_all_active_users
 from scanner import get_market_multi, add_indicators, find_best_signal, FALLBACK_SYMBOLS
 from config import SCAN_INTERVAL_MINUTES
+from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -40,8 +41,8 @@ async def cmd_start(message: Message):
         await message.answer(
             "🎉 <b>Добро пожаловать в Limit Trading Bot!</b>\n\n"
             "Вам активирован бесплатный триал на 3 дня.\n"
-            "Вы будете получать до 3 сигналов в день.\n\n"
-            "Первый сигнал придет в течение 15 минут."
+            "Вы будете получать до 3 сигналов в день.",
+            parse_mode='HTML'
         )
     elif sub_status['status'] == 'trial':
         hours_left = sub_status['hours_left']
@@ -49,15 +50,15 @@ async def cmd_start(message: Message):
         await message.answer(
             f"👋 С возвращением!\n\n"
             f"⏳ До конца триала: {hours_left} ч.\n"
-            f"📊 Сигналов сегодня: {sub_status['signals_today']}/3\n\n"
-            f"Следующий сигнал придет в течение 15 минут."
+            f"📊 Сигналов сегодня: {sub_status['signals_today']}/3",
+            parse_mode='HTML'
         )
     elif sub_status['status'] == 'premium':
         days_left = sub_status['days_left']
         await message.answer(
             f"✅ <b>Подписка активна!</b>\n\n"
-            f"📆 Осталось дней: {days_left}\n\n"
-            f"Следующий сигнал придет в течение 15 минут."
+            f"📆 Осталось дней: {days_left}",
+            parse_mode='HTML'
         )
     else:
         await message.answer(
@@ -65,8 +66,7 @@ async def cmd_start(message: Message):
             "💳 Тарифы:\n"
             "• 1 месяц — 20 USDT\n"
             "• 6 месяцев — 90 USDT\n"
-            "• 12 месяцев — 200 USDT\n\n"
-            "Оплата скоро будет доступна."
+            "• 12 месяцев — 200 USDT"
         )
 
 async def scanner_loop():
@@ -81,31 +81,64 @@ async def scanner_loop():
             logger.info(f"📊 Активных пользователей: {len(active_users)}")
             
             if len(active_users) == 0:
-                logger.info("⏳ Нет активных пользователей, ждем...")
+                logger.info(" Нет активных пользователей, ждем...")
                 await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
                 continue
             
-            # Сканируем рынок
-            for symbol in FALLBACK_SYMBOLS[:10]:  # Пока только первые 10 для теста
+            logger.info(f"\n⏰ [{datetime.now().strftime('%H:%M')}] Цикл...")
+            
+            # Собираем список монет
+            symbols = FALLBACK_SYMBOLS[:25]
+            logger.info(f"📊 Сканирую {len(symbols)} монет...")
+            
+            monthly_directions = {}
+            logger.info("📅 Сканирую Месяц...")
+            
+            for symbol in symbols:
+                df, source = get_market_multi(symbol, "1M")
+                if df is not None:
+                    df = add_indicators(df)
+                    if len(df) > 0:
+                        sig = find_best_signal(df, symbol, "1M", source)
+                        if sig:
+                            monthly_directions[symbol] = sig['direction']
+                            logger.info(f"✅ {symbol} (Месяц): {sig['direction']}")
+                            
+                            # Отправляем всем активным
+                            for user_id in active_users:
+                                try:
+                                    await bot.send_message(user_id, sig['message'], parse_mode='HTML')
+                                except Exception as e:
+                                    logger.error(f"❌ Ошибка отправки {user_id}: {e}")
+                            
+                            await asyncio.sleep(1.5)
+                await asyncio.sleep(0.3)
+            
+            logger.info("📆 Сканирую Неделю...")
+            
+            for symbol in symbols:
                 df, source = get_market_multi(symbol, "1W")
                 if df is not None:
                     df = add_indicators(df)
                     if len(df) > 0:
                         sig = find_best_signal(df, symbol, "1W", source)
                         if sig:
-                            # Отправляем сигнал всем активным пользователям
+                            # Проверяем совпадение с месячным трендом
+                            if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
+                                continue
+                                
+                            logger.info(f"✅ {symbol} (Неделя): {sig['direction']}")
+                            
                             for user_id in active_users:
                                 try:
                                     await bot.send_message(user_id, sig['message'], parse_mode='HTML')
-                                    logger.info(f"✅ Сигнал отправлен пользователю {user_id}")
                                 except Exception as e:
-                                    logger.error(f"❌ Ошибка отправки {user_id}: {e}")
+                                    logger.error(f" Ошибка отправки {user_id}: {e}")
                             
-                            await asyncio.sleep(1)
-                
-                await asyncio.sleep(0.5)
+                            await asyncio.sleep(1.5)
+                await asyncio.sleep(0.3)
             
-            logger.info(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин")
+            logger.info(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
             await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
             
         except Exception as e:
