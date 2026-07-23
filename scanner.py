@@ -142,8 +142,8 @@ def find_best_signal(df, symbol, tf_api, source):
     return {
         'message': (
             f"{arrow} <b>{direction}: {symbol}</b>\n"
-            f"📍 {entry_text}\n"
-            f"🛡️ Стоп: ${format_price(sl)}\n"
+            f" {entry_text}\n"
+            f"️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
