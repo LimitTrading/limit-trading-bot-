@@ -1,28 +1,32 @@
 import os
 
-# Telegram
-TG_BOT_TOKEN = os.environ.get('TG_BOT_TOKEN')
-ADMIN_ID = int(os.environ.get('ADMIN_ID', '0'))  # Твой ID для админ-команд
+# Telegram Bot
+TG_BOT_TOKEN = os.environ.get("TG_BOT_TOKEN", "")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", 0))
 
-# База данных
-DATABASE_URL = os.environ.get('DATABASE_URL')
+# Database
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
 
-# Параметры сканера
-SCAN_INTERVAL_MINUTES = 15
-MONITOR_INTERVAL_MINUTES = 2
-EMA_PERIODS = [7, 14, 28]
-MA_PERIODS = [20]
-MAX_DISTANCE_PERCENT = 5.0
-FRONT_RUN_PERCENT = 0.04
-STOP_PERCENT = 15.0
-TP_BUFFER_PERCENT = 0.005
-TP_MAX_DISTANCE_PERCENT = 5.0
-TP_FIXED_PERCENT = 5.0
+# Scanner settings
+SCAN_INTERVAL_MINUTES = int(os.environ.get("SCAN_INTERVAL_MINUTES", 15))
+MONITOR_INTERVAL_MINUTES = int(os.environ.get("MONITOR_INTERVAL_MINUTES", 2))
 
-# Списки монет
+# Payment settings
+NOWPAYMENTS_API_KEY = os.environ.get("NOWPAYMENTS_API_KEY", "")
+IPN_SECRET_KEY = os.environ.get("IPN_SECRET_KEY", "")
+
+# Trading settings
 FALLBACK_SYMBOLS = [
-    "PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", 
-    "BOME", "MEME", "BRETT", "MOG", "TURBO", "NEIRO", "GOAT", "PNUT", "ACT",
-    "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "LINK", "AVAX", "MATIC",
-    "DOT", "UNI", "LTC", "BCH", "NEAR", "APT", "ARB", "OP", "INJ", "SUI"
+    "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "DOT", "MATIC", "LTC",
+    "TRX", "AVAX", "LINK", "UNI", "ATOM", "XLM", "ETC", "BCH", "ALGO", "VET",
+    "PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", "BOME",
+    "MEME", "BRETT", "MOG", "TURBO", "NEIRO", "GOAT", "PNUT", "ACT"
 ]
+EMA_PERIODS = [20, 50, 100, 200]
+MA_PERIODS = [20, 50, 100, 200]
+MAX_DISTANCE_PERCENT = 15
+FRONT_RUN_PERCENT = 0.5
+STOP_PERCENT = 15
+TP_BUFFER_PERCENT = 1
+TP_MAX_DISTANCE_PERCENT = 20
+TP_FIXED_PERCENT = 10
