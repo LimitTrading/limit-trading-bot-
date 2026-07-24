@@ -321,4 +321,149 @@ async def cmd_admin_start_contest(message: Message):
     contest_text = (
         f"🏆 <b>КОНКУРС МЕСЯЦА НАЧАЛСЯ!</b>\n\n"
         f"У вас есть шанс получить <b>50 USDT</b> на свой счет биржи!\n\n"
-        f"📌 
+        f"📌 <b>Условия:</b>\n"
+        f"Пригласите как можно больше друзей по своей реферальной ссылке. Если они оплатят подписку, вы попадете в таблицу лидеров.\n"
+        f"В конце месяца участник с наибольшим количеством ОПЛАЧЕННЫХ рефералов получит денежный приз!\n\n"
+        f"👥 Переходите в раздел <b>«Рефералы»</b>, берите свою ссылку и начинайте зарабатывать!"
+    )
+    for user_id in users:
+        try:
+            await bot.send_message(user_id, contest_text, parse_mode='HTML')
+            success_count += 1
+            await asyncio.sleep(0.1)
+        except Exception:
+            pass
+    await message.answer(f"✅ Рассылка завершена. Сообщение получило {success_count} из {len(users)} пользователей.")
+
+# ================= СКРИПТЫ (Сканер и Мониторинг) =================
+
+def get_current_price(symbol):
+    try:
+        url = f"https://open-api.bingx.com/openApi/swap/v2/quote/ticker?symbol={symbol}-USDT"
+        data = requests.get(url, headers=HEADERS, timeout=5).json()
+        if data.get("code") == 0 and data.get("data"): return float(data["data"]["lastPrice"])
+    except: pass
+    try:
+        url = f"https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP"
+        data = requests.get(url, headers=HEADERS, timeout=5).json()
+        if data.get("code") == "0" and data.get("data"): return float(data["data"][0]["last"])
+    except: pass
+    return None
+
+async def scanner_loop():
+    await asyncio.sleep(10)
+    logger.info("🚀 Сканер запущен")
+    while True:
+        try:
+            active_users = await get_all_active_users()
+            logger.info(f"📊 Активных пользователей: {len(active_users)}")
+            if len(active_users) == 0:
+                await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
+                continue
+            logger.info(f"\n⏰ [{datetime.now().strftime('%H:%M')}] Цикл...")
+            symbols = FALLBACK_SYMBOLS[:25]
+            monthly_directions = {}
+            signals_sent_count = 0
+            
+            logger.info("📅 Сканирую Месяц...")
+            for symbol in symbols:
+                df, source = get_market_multi(symbol, "1M")
+                if df is None: continue
+                df = add_indicators(df)
+                if len(df) == 0: continue
+                sig = find_best_signal(df, symbol, "1M", source)
+                if sig is None: continue
+                monthly_directions[symbol] = sig['direction']
+                logger.info(f"    ✅ НАЙДЕН: {sig['direction']}")
+                for user_id in active_users:
+                    try:
+                        if (await check_subscription(user_id))['status'] == 'trial' and (await get_signals_today(user_id)) >= 3: continue
+                        await bot.send_message(user_id, sig['message'], parse_mode='HTML')
+                        await save_trade(user_id, sig['symbol'], sig['direction'], sig['entry'], sig['sl'], sig['tp'])
+                        await log_signal(user_id)
+                        signals_sent_count += 1
+                    except Exception as e: logger.error(f"❌ Ошибка отправки {user_id}: {e}")
+                await asyncio.sleep(1.5)
+            
+            logger.info("📆 Сканирую Неделю...")
+            for symbol in symbols:
+                df, source = get_market_multi(symbol, "1W")
+                if df is None: continue
+                df = add_indicators(df)
+                if len(df) == 0: continue
+                sig = find_best_signal(df, symbol, "1W", source)
+                if sig is None: continue
+                if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]: continue
+                logger.info(f"    ✅ НАЙДЕН: {sig['direction']}")
+                for user_id in active_users:
+                    try:
+                        if (await check_subscription(user_id))['status'] == 'trial' and (await get_signals_today(user_id)) >= 3: continue
+                        await bot.send_message(user_id, sig['message'], parse_mode='HTML')
+                        await save_trade(user_id, sig['symbol'], sig['direction'], sig['entry'], sig['sl'], sig['tp'])
+                        await log_signal(user_id)
+                        signals_sent_count += 1
+                    except Exception as e: logger.error(f"❌ Ошибка отправки {user_id}: {e}")
+                await asyncio.sleep(1.5)
+            logger.info(f"✅ Отправлено сигналов: {signals_sent_count}")
+            await asyncio.sleep(SCAN_INTERVAL_MINUTES * 60)
+        except Exception as e:
+            logger.error(f"❌ Ошибка сканера: {e}")
+            await asyncio.sleep(60)
+
+async def monitor_trades():
+    await asyncio.sleep(15)
+    logger.info("🔍 Мониторинг сделок запущен")
+    while True:
+        try:
+            active_trades = await get_active_trades()
+            for trade in active_trades:
+                try:
+                    current_price = get_current_price(trade['symbol'])
+                    if current_price is None: continue
+                    hit_tp = hit_sl = False
+                    direction, tp, sl, entry = trade['direction'], float(trade['tp']), float(trade['sl']), float(trade['entry'])
+                    if direction == 'LONG':
+                        if current_price >= tp: hit_tp = True
+                        elif current_price <= sl: hit_sl = True
+                    else:
+                        if current_price <= tp: hit_tp = True
+                        elif current_price >= sl: hit_sl = True
+                    if hit_tp or hit_sl:
+                        pnl = abs((tp - entry) / entry * 100) if hit_tp else -abs((sl - entry) / entry * 100)
+                        status, result = ('hit_tp', 'win') if hit_tp else ('hit_sl', 'loss')
+                        await close_trade(trade['id'], status, result, pnl)
+                        emoji = "" if hit_tp else "🛑"
+                        title = "Сработал Тейк" if hit_tp else "Сработал Стоп"
+                        msg = f"{emoji} <b>{title}: {trade['symbol']}</b>\n💰 PnL: {'+' if hit_tp else ''}{pnl:.2f}%"
+                        await bot.send_message(trade['user_id'], msg, parse_mode='HTML')
+                except Exception as e: logger.error(f"❌ Ошибка мониторинга: {e}")
+            await asyncio.sleep(MONITOR_INTERVAL_MINUTES * 60)
+        except Exception as e:
+            logger.error(f"❌ Ошибка мониторинга: {e}")
+            await asyncio.sleep(60)
+
+async def main():
+    await init_db()
+    asyncio.create_task(scanner_loop())
+    asyncio.create_task(monitor_trades())
+    logger.info("🤖 Бот запущен")
+    
+    # Настройка webhook для NOWPayments
+    app = web.Application()
+    app.router.add_post("/webhook", webhook_handler)
+    
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", 8080)
+    await site.start()
+    logger.info("🌐 Webhook сервер запущен на порту 8080")
+    
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("🛑 Бот остановлен")
+    finally:
+        asyncio.run(close_db())
