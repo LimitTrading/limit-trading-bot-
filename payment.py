@@ -30,7 +30,7 @@ NAMES = {
 }
 
 async def create_invoice(user_id: int, plan: str) -> dict:
-    """Создать инвойс в NOWPayments"""
+    """Создать платеж в NOWPayments"""
     price_usd = PRICES.get(plan)
     if not price_usd:
         return {"error": "Неизвестный тариф"}
@@ -55,17 +55,28 @@ async def create_invoice(user_id: int, plan: str) -> dict:
         )
         data = response.json()
         
+        logger.info(f"Ответ NOWPayments: {data}")
+        
         if response.status_code in [200, 201]:
+            payment_id = data.get("payment_id")
+            pay_address = data.get("pay_address")
+            pay_amount = data.get("pay_amount")
+            actually_paid = data.get("actually_paid", 0)
+            
+            if not pay_address:
+                return {"error": "Не удалось получить адрес для оплаты"}
+            
             return {
-                "payment_id": data.get("payment_id"), 
-                "invoice_url": data.get("invoice_url"),
-                "pay_amount": data.get("pay_amount")
+                "payment_id": payment_id,
+                "pay_address": pay_address,
+                "pay_amount": pay_amount,
+                "actually_paid": actually_paid
             }
         else:
             error_msg = data.get("message", "Неизвестная ошибка")
-            logger.error(f" Ошибка создания инвойса: {error_msg}")
+            logger.error(f"❌ Ошибка создания платежа: {error_msg}")
             return {"error": error_msg}
     
     except Exception as e:
-        logger.error(f"❌ Исключение при создании инвойса: {e}")
+        logger.error(f"❌ Исключение при создании платежа: {e}")
         return {"error": str(e)}
