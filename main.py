@@ -4,7 +4,6 @@ import requests
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
-from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 from config import (
     TG_BOT_TOKEN, ADMIN_ID, SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES,
@@ -20,7 +19,7 @@ from scanner import get_market_multi, add_indicators, find_best_signal, FALLBACK
 from keyboards import (
     get_main_menu, get_tariff_buttons, get_payment_method_buttons, get_back_to_tariffs, get_payment_url_buttons
 )
-from payment import create_invoice, check_payment_status, DAYS, NAMES
+from payment import create_invoice, check_payment_status, DAYS, NAMES, PRICES
 from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
@@ -39,6 +38,22 @@ async def cmd_start(message: Message):
     args = message.text.split()
     referred_by = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
     
+    # Если это админ — не создаем триал, просто показываем инфо
+    if user_id == ADMIN_ID:
+        await get_or_create_user(user_id, username, referred_by)
+        text = (
+            f"👑 <b>Панель администратора</b>\n\n"
+            f"Вы владелец бота Limit Trading.\n\n"
+            f" Используйте команды:\n"
+            f"/admin_stats — статистика бота\n"
+            f"/admin_add — добавить подписку вручную\n"
+            f"/admin_start_contest — запустить конкурс\n\n"
+            f"Для обычного использования нажмите на кнопки меню."
+        )
+        await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+        return
+    
+    # Для обычных пользователей
     await get_or_create_user(user_id, username, referred_by)
     sub_status = await check_subscription(user_id)
     
@@ -57,7 +72,14 @@ async def cmd_start(message: Message):
 
 @dp.message(F.text.in_({"📊 Мой статус", "Мой статус", "Статус"}))
 async def cmd_status(message: Message):
-    sub_status = await check_subscription(message.from_user.id)
+    user_id = message.from_user.id
+    
+    # Админ не проверяет статус
+    if user_id == ADMIN_ID:
+        await message.answer(" Вы администратор бота.", reply_markup=get_main_menu())
+        return
+    
+    sub_status = await check_subscription(user_id)
     if sub_status['status'] == 'trial_available':
         text = "📊 <b>Ваш статус</b>\n\nТриал не активирован. Нажмите /start для активации."
     elif sub_status['status'] == 'trial':
@@ -89,7 +111,7 @@ async def cmd_referral(message: Message):
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({" Топ рефереров", "Топ рефереров"}))
+@dp.message(F.text.in_({"🏆 Топ рефереров", "Топ рефереров"}))
 async def cmd_leaderboard(message: Message):
     top_users = await get_top_referrers(5)
     if not top_users:
@@ -110,7 +132,7 @@ async def cmd_tariffs(message: Message):
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🔹 <b>1 месяц</b> — 20$\n\n"
-        f" <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
+        f"🔹 <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
         f"🔹 <b>12 месяцев</b> — 200$\n   <i>(Максимальная выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
@@ -132,7 +154,7 @@ async def cb_select_tariff(callback: CallbackQuery):
     
     text = (
         f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n"
-        f"💰 Стоимость: {payment.PRICES[plan]}$\n\n"
+        f"💰 Стоимость: {PRICES[plan]}$\n\n"
         f"Выберите удобный способ оплаты:\n\n"
         f"💳 <b>Картой (рубли)</b> — быстро и удобно\n"
         f"₿ <b>Криптовалютой</b> — USDT TRC-20"
@@ -234,40 +256,30 @@ async def cb_pay_crypto(callback: CallbackQuery):
 async def webhook_handler(request):
     """Обработка уведомлений от NOWPayments"""
     try:
-        # Проверяем секретный ключ
-        ipn_secret = request.headers.get('x-nowpayments-sig')
-        if ipn_secret and IPN_SECRET_KEY:
-            # Здесь можно добавить проверку подписи для безопасности
-            pass
-        
         data = await request.json()
         payment_status = data.get("payment_status")
         order_id = data.get("order_id")
         payment_id = data.get("payment_id")
         
-        logger.info(f" Webhook от NOWPayments: status={payment_status}, order={order_id}")
+        logger.info(f"📩 Webhook от NOWPayments: status={payment_status}, order={order_id}")
         
-        # Проверяем, что оплата завершена
         if payment_status in ["finished", "confirmed"]:
-            # Парсим order_id: user_123456_plan_6m
             parts = order_id.split("_")
             if len(parts) >= 4 and parts[0] == "user" and parts[2] == "plan":
                 user_id = int(parts[1])
                 plan = parts[3]
                 days = DAYS.get(plan, 30)
                 
-                # Выдаём подписку
                 new_end = await add_subscription_manual(user_id, days)
                 logger.info(f"✅ Подписка выдана: user={user_id}, plan={plan}, days={days}")
                 
-                # Уведомляем пользователя
                 try:
                     await bot.send_message(
                         user_id,
                         f"✅ <b>Оплата подтверждена!</b>\n\n"
                         f"Вам активирована подписка на <b>{NAMES.get(plan, plan)}</b> ({days} дней).\n"
                         f"📅 Действует до: {new_end.strftime('%d.%m.%Y')}\n\n"
-                        f"Спасибо за покупку! 🚀\n\n"
+                        f"Спасибо за покупку! \n\n"
                         f"Если у вас есть вопросы, напишите нам: "
                         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>",
                         parse_mode='HTML',
@@ -319,7 +331,7 @@ async def cmd_admin_start_contest(message: Message):
     users = await get_all_users_for_broadcast()
     success_count = 0
     contest_text = (
-        f"🏆 <b>КОНКУРС МЕСЯЦА НАЧАЛСЯ!</b>\n\n"
+        f" <b>КОНКУРС МЕСЯЦА НАЧАЛСЯ!</b>\n\n"
         f"У вас есть шанс получить <b>50 USDT</b> на свой счет биржи!\n\n"
         f"📌 <b>Условия:</b>\n"
         f"Пригласите как можно больше друзей по своей реферальной ссылке. Если они оплатят подписку, вы попадете в таблицу лидеров.\n"
@@ -385,7 +397,7 @@ async def scanner_loop():
                     except Exception as e: logger.error(f"❌ Ошибка отправки {user_id}: {e}")
                 await asyncio.sleep(1.5)
             
-            logger.info("📆 Сканирую Неделю...")
+            logger.info(" Сканирую Неделю...")
             for symbol in symbols:
                 df, source = get_market_multi(symbol, "1W")
                 if df is None: continue
@@ -432,7 +444,7 @@ async def monitor_trades():
                         pnl = abs((tp - entry) / entry * 100) if hit_tp else -abs((sl - entry) / entry * 100)
                         status, result = ('hit_tp', 'win') if hit_tp else ('hit_sl', 'loss')
                         await close_trade(trade['id'], status, result, pnl)
-                        emoji = "" if hit_tp else "🛑"
+                        emoji = "🏆" if hit_tp else "🛑"
                         title = "Сработал Тейк" if hit_tp else "Сработал Стоп"
                         msg = f"{emoji} <b>{title}: {trade['symbol']}</b>\n💰 PnL: {'+' if hit_tp else ''}{pnl:.2f}%"
                         await bot.send_message(trade['user_id'], msg, parse_mode='HTML')
@@ -448,7 +460,6 @@ async def main():
     asyncio.create_task(monitor_trades())
     logger.info("🤖 Бот запущен")
     
-    # Настройка webhook для NOWPayments
     app = web.Application()
     app.router.add_post("/webhook", webhook_handler)
     
@@ -464,6 +475,6 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("🛑 Бот остановлен")
+        logger.info(" Бот остановлен")
     finally:
         asyncio.run(close_db())
