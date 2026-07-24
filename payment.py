@@ -30,7 +30,7 @@ NAMES = {
 }
 
 async def create_invoice(user_id: int, plan: str) -> dict:
-    """Создать платеж в NOWPayments"""
+    """Создать invoice в NOWPayments"""
     price_usd = PRICES.get(plan)
     if not price_usd:
         return {"error": "Неизвестный тариф"}
@@ -38,45 +38,41 @@ async def create_invoice(user_id: int, plan: str) -> dict:
     payload = {
         "price_amount": price_usd,
         "price_currency": "usd",
-        "pay_currency": "usdttrc20",
         "order_id": f"user_{user_id}_plan_{plan}",
         "order_description": f"Подписка Limit Trading Bot - {NAMES[plan]}",
         "ipn_callback_url": "https://limit-trading-bot-production.up.railway.app/webhook",
         "success_url": "https://t.me/limit_trading_signals_bot",
-        "cancel_url": "https://t.me/limit_trading_signals_bot"
+        "cancel_url": "https://t.me/limit_trading_signals_bot",
+        "partially_paid_url": "https://t.me/limit_trading_signals_bot"
     }
     
     try:
         response = requests.post(
-            f"{NOWPAYMENTS_BASE_URL}/payment",
+            f"{NOWPAYMENTS_BASE_URL}/invoice",
             headers=HEADERS,
             json=payload,
             timeout=10
         )
         data = response.json()
         
-        logger.info(f"Ответ NOWPayments: {data}")
+        logger.info(f"Ответ NOWPayments Invoice: {data}")
         
         if response.status_code in [200, 201]:
-            payment_id = data.get("payment_id")
-            pay_address = data.get("pay_address")
-            pay_amount = data.get("pay_amount")
-            actually_paid = data.get("actually_paid", 0)
+            invoice_id = data.get("id")
+            invoice_url = data.get("invoice_url")
             
-            if not pay_address:
-                return {"error": "Не удалось получить адрес для оплаты"}
+            if not invoice_url:
+                return {"error": "Не удалось получить ссылку на оплату"}
             
             return {
-                "payment_id": payment_id,
-                "pay_address": pay_address,
-                "pay_amount": pay_amount,
-                "actually_paid": actually_paid
+                "invoice_id": invoice_id,
+                "invoice_url": invoice_url
             }
         else:
             error_msg = data.get("message", "Неизвестная ошибка")
-            logger.error(f"❌ Ошибка создания платежа: {error_msg}")
+            logger.error(f"❌ Ошибка создания invoice: {error_msg}")
             return {"error": error_msg}
     
     except Exception as e:
-        logger.error(f"❌ Исключение при создании платежа: {e}")
+        logger.error(f"❌ Исключение при создании invoice: {e}")
         return {"error": str(e)}
