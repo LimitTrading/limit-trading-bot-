@@ -17,9 +17,9 @@ from database import (
 )
 from scanner import get_market_multi, add_indicators, find_best_signal, FALLBACK_SYMBOLS
 from keyboards import (
-    get_main_menu, get_tariff_buttons, get_payment_method_buttons, get_back_to_tariffs, get_payment_url_buttons
+    get_main_menu, get_tariff_buttons, get_payment_choice_buttons, get_back_to_tariffs
 )
-from payment import create_invoice, DAYS, NAMES, PRICES
+from payment import create_payment, create_invoice, DAYS, NAMES, PRICES
 from datetime import datetime
 
 logging.basicConfig(level=logging.INFO)
@@ -41,7 +41,7 @@ async def cmd_start(message: Message):
     if user_id == ADMIN_ID:
         await get_or_create_user(user_id, username, referred_by)
         text = (
-            f"👑 <b>Панель администратора</b>\n\n"
+            f" <b>Панель администратора</b>\n\n"
             f"Вы владелец бота Limit Trading.\n\n"
             f"📋 Используйте команды:\n"
             f"/admin_stats — статистика бота\n"
@@ -62,7 +62,7 @@ async def cmd_start(message: Message):
     elif sub_status['status'] == 'trial':
         text += f"👋 С возвращением!\n⏳ До конца триала: {sub_status['hours_left']} ч.\n📊 Сигналов сегодня: {sub_status['signals_today']}/3"
     elif sub_status['status'] == 'premium':
-        text += f"✅ Подписка активна!\n Осталось дней: {sub_status['days_left']}"
+        text += f"✅ Подписка активна!\n📆 Осталось дней: {sub_status['days_left']}"
     else:
         text += "⚠️ У вас нет активной подписки."
     
@@ -73,19 +73,19 @@ async def cmd_status(message: Message):
     user_id = message.from_user.id
     
     if user_id == ADMIN_ID:
-        await message.answer("👑 Вы администратор бота.", reply_markup=get_main_menu())
+        await message.answer(" Вы администратор бота.", reply_markup=get_main_menu())
         return
     
     sub_status = await check_subscription(user_id)
     if sub_status['status'] == 'trial_available':
         text = " <b>Ваш статус</b>\n\nТриал не активирован. Нажмите /start для активации."
     elif sub_status['status'] == 'trial':
-        text = (f"📊 <b>Ваш статус: ТРИАЛ</b>\n\n"
-                f"⏳ Осталось времени: {sub_status['hours_left']} ч.\n"
-                f"📊 Сигналов сегодня: {sub_status['signals_today']} из 3\n"
-                f"📅 Триал закончится: {sub_status['end_date'].strftime('%d.%m.%Y в %H:%M')}")
+        text = (f" <b>Ваш статус: ТРИАЛ</b>\n\n"
+                f" Осталось времени: {sub_status['hours_left']} ч.\n"
+                f" Сигналов сегодня: {sub_status['signals_today']} из 3\n"
+                f" Триал закончится: {sub_status['end_date'].strftime('%d.%m.%Y в %H:%M')}")
     elif sub_status['status'] == 'premium':
-        text = (f"📊 <b>Ваш статус: PREMIUM</b>\n\n"
+        text = (f" <b>Ваш статус: PREMIUM</b>\n\n"
                 f"✅ Подписка активна\n"
                 f"📆 Осталось дней: {sub_status['days_left']}\n"
                 f"📅 Закончится: {sub_status['end_date'].strftime('%d.%m.%Y в %H:%M')}")
@@ -103,7 +103,7 @@ async def cmd_referral(message: Message):
         f"🔗 <b>Ваша ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💎 <b>Ваши условия:</b>\n"
         f"Если друг оплатит подписку в течение 7 дней, вы получите +50% к сроку его подписки бесплатно!\n\n"
-        f"🏆 <b>Ежемесячный конкурс:</b>\n"
+        f" <b>Ежемесячный конкурс:</b>\n"
         f"Топ-1 реферер месяца получает 50 USDT на счет биржи (запускается администратором при достижении призового фонда)."
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
@@ -114,13 +114,13 @@ async def cmd_leaderboard(message: Message):
     if not top_users:
         text = "🏆 <b>Топ рефереров этого месяца</b>\n\n🚀 Пока никто не занял призовое место. Стань первым и забери 50 USDT!"
     else:
-        text = "🏆 <b>Топ рефереров этого месяца</b>\n\n"
-        medals = ["🥇", "", "🥉", "4️", "5️⃣"]
+        text = " <b>Топ рефереров этого месяца</b>\n\n"
+        medals = ["", "🥈", "🥉", "4️⃣", "5️"]
         for i, user in enumerate(top_users):
             name = user['username'] or f"User{user['user_id']}"
             count = user['count']
             text += f"{medals[i]} <b>{name}</b> — {count} оплат\n"
-        text += "\n💰 Победитель получит 50 USDT в конце месяца!"
+        text += "\n Победитель получит 50 USDT в конце месяца!"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
 @dp.message(F.text.in_({"💳 Тарифы", "Тарифы", "💳 Тарифы и оплата"}))
@@ -128,17 +128,19 @@ async def cmd_tariffs(message: Message):
     text = (
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"🔹 <b>1 месяц</b> — 20$\n\n"
-        f"🔹 <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
+        f"💳 <b>1 месяц</b> — 20$\n\n"
+        f"💳 <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
         f"💳 <b>12 месяцев</b> — 200$\n   <i>(Максимальная выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
         f"Мы используем официальный и проверенный платежный шлюз <b>NOWPayments</b>.\n\n"
         f"✅ Криптовалюта (USDT TRC-20)\n"
-        f"✅ Банковская карта (рубли через P2P)\n"
         f"✅ Подписка активируется автоматически!\n\n"
-        f"📞 <b>Есть вопросы?</b>\n"
+        f"💳 <b>Хотите оплатить картой в рублях?</b>\n"
         f"Напишите администратору нашего канала: "
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
+        f"📞 <b>Есть вопросы?</b>\n"
+        f"Также пишите администратору: "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_tariff_buttons(), disable_web_page_preview=True)
@@ -151,13 +153,10 @@ async def cb_select_tariff(callback: CallbackQuery):
     
     text = (
         f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n"
-        f"💰 Стоимость: {PRICES[plan]}$\n\n"
-        f"Нажмите кнопку ниже для перехода к оплате.\n"
-        f"На странице оплаты вы сможете выбрать:\n"
-        f"• Оплатить картой (рубли)\n"
-        f"• Оплатить криптовалютой"
+        f" Стоимость: {PRICES[plan]}$\n\n"
+        f"Выберите удобный способ оплаты:"
     )
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_method_buttons(plan))
+    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_choice_buttons(plan))
     await callback.answer()
 
 @dp.callback_query(F.data == "back_to_tariffs")
@@ -165,30 +164,31 @@ async def cb_back_to_tariffs(callback: CallbackQuery):
     text = (
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f" <b>1 месяц</b> — 20$\n\n"
-        f" <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
+        f"💳 <b>1 месяц</b> — 20$\n\n"
+        f"💳 <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
         f"💳 <b>12 месяцев</b> — 200$\n   <i>(Максимальная выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━"
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_tariff_buttons())
     await callback.answer()
 
-@dp.callback_query(F.data.startswith("pay_crypto_"))
-async def cb_pay_crypto(callback: CallbackQuery):
-    plan = callback.data.replace("pay_crypto_", "")
+@dp.callback_query(F.data.startswith("pay_direct_"))
+async def cb_pay_direct(callback: CallbackQuery):
+    """Прямой перевод на адрес"""
+    plan = callback.data.replace("pay_direct_", "")
     user_id = callback.from_user.id
     
     await callback.message.edit_text(
-        "⏳ <b>Создаю счёт...</b>\n\nПодождите несколько секунд.",
+        "⏳ <b>Создаю адрес для перевода...</b>\n\nПодождите несколько секунд.",
         parse_mode='HTML'
     )
     await callback.answer()
     
-    result = await create_invoice(user_id, plan)
+    result = await create_payment(user_id, plan)
     
     if "error" in result:
         await callback.message.edit_text(
-            f"❌ <b>Ошибка создания счёта</b>\n\n"
+            f"❌ <b>Ошибка создания адреса</b>\n\n"
             f"{result['error']}\n\n"
             f"Попробуйте позже или напишите админу: "
             f"<a href='https://t.me/LimitTrading'>Limit Trading</a>",
@@ -198,20 +198,73 @@ async def cb_pay_crypto(callback: CallbackQuery):
         return
     
     text = (
-        f"💳 <b>Оплата</b>\n\n"
+        f"💳 <b>Оплата USDT (TRC-20)</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
-        f"Сумма: {PRICES[plan]}$\n\n"
-        f"Нажмите кнопку ниже для перехода к защищённой странице оплаты NOWPayments.\n\n"
-        f"Там вы сможете оплатить:\n"
-        f"• 💳 Банковской картой (рубли)\n"
-        f"• ₿ Криптовалютой (USDT, BTC, TON и др.)\n\n"
-        f"Подписка активируется автоматически после оплаты! ✅"
+        f"Сумма к оплате: <b>{result['pay_amount']} USDT</b>\n\n"
+        f"📍 <b>Адрес для перевода:</b>\n"
+        f"<code>{result['pay_address']}</code>\n\n"
+        f"⚠️ <b>Важно:</b>\n"
+        f"• Отправляйте ТОЧНУЮ сумму: {result['pay_amount']} USDT\n"
+        f"• Используйте сеть TRC-20 (TRON)\n"
+        f"• Подписка активируется автоматически после подтверждения\n\n"
+        f"✅ Нажмите на адрес выше, чтобы скопировать его."
     )
     
     await callback.message.edit_text(
         text, 
         parse_mode='HTML', 
-        reply_markup=get_payment_url_buttons(result['invoice_url']),
+        reply_markup=get_back_to_tariffs(),
+        disable_web_page_preview=True
+    )
+
+@dp.callback_query(F.data.startswith("pay_invoice_"))
+async def cb_pay_invoice(callback: CallbackQuery):
+    """Переход на страницу оплаты"""
+    plan = callback.data.replace("pay_invoice_", "")
+    user_id = callback.from_user.id
+    
+    await callback.message.edit_text(
+        " <b>Создаю ссылку для оплаты...</b>\n\nПодождите несколько секунд.",
+        parse_mode='HTML'
+    )
+    await callback.answer()
+    
+    result = await create_invoice(user_id, plan)
+    
+    if "error" in result:
+        await callback.message.edit_text(
+            f"❌ <b>Ошибка создания ссылки</b>\n\n"
+            f"{result['error']}\n\n"
+            f"Попробуйте позже или напишите админу: "
+            f"<a href='https://t.me/LimitTrading'>Limit Trading</a>",
+            parse_mode='HTML',
+            disable_web_page_preview=True
+        )
+        return
+    
+    text = (
+        f" <b>Оплата через NOWPayments</b>\n\n"
+        f"Тариф: {NAMES[plan]}\n"
+        f"Сумма: {PRICES[plan]}$\n\n"
+        f"Нажмите кнопку ниже для перехода к защищённой странице оплаты.\n\n"
+        f"Там вы сможете оплатить криптовалютой:\n"
+        f"• ₿ USDT, BTC, TON и другие\n\n"
+        f"Подписка активируется автоматически после оплаты! ✅\n\n"
+        f" <b>Хотите оплатить картой в рублях?</b>\n"
+        f"Напишите администратору: "
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
+    )
+    
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Перейти к оплате", url=result['invoice_url'])],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="back_to_tariffs")]
+    ])
+    
+    await callback.message.edit_text(
+        text, 
+        parse_mode='HTML', 
+        reply_markup=keyboard,
         disable_web_page_preview=True
     )
 
@@ -242,7 +295,7 @@ async def webhook_handler(request):
                         f"✅ <b>Оплата подтверждена!</b>\n\n"
                         f"Вам активирована подписка на <b>{NAMES.get(plan, plan)}</b> ({days} дней).\n"
                         f"📅 Действует до: {new_end.strftime('%d.%m.%Y')}\n\n"
-                        f"Спасибо за покупку! 🚀\n\n"
+                        f"Спасибо за покупку! \n\n"
                         f"Если у вас есть вопросы, напишите нам: "
                         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>",
                         parse_mode='HTML',
@@ -264,8 +317,8 @@ async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = await get_bot_stats()
     text = (f"📊 <b>Статистика бота Limit Trading</b>\n\n"
-            f" Всего пользователей: <b>{stats['total']}</b>\n"
-            f" Активных триалов: <b>{stats['trial']}</b>\n"
+            f"👥 Всего пользователей: <b>{stats['total']}</b>\n"
+            f"🔥 Активных триалов: <b>{stats['trial']}</b>\n"
             f"💎 Активных подписок (Premium): <b>{stats['premium']}</b>\n\n"
             f"💰 Призовой фонд для конкурса формируется из оплат.")
     await message.answer(text, parse_mode='HTML')
@@ -299,7 +352,7 @@ async def cmd_admin_start_contest(message: Message):
         f"📌 <b>Условия:</b>\n"
         f"Пригласите как можно больше друзей по своей реферальной ссылке. Если они оплатят подписку, вы попадете в таблицу лидеров.\n"
         f"В конце месяца участник с наибольшим количеством ОПЛАЧЕННЫХ рефералов получит денежный приз!\n\n"
-        f"👥 Переходите в раздел <b>«Рефералы»</b>, берите свою ссылку и начинайте зарабатывать!"
+        f" Переходите в раздел <b>«Рефералы»</b>, берите свою ссылку и начинайте зарабатывать!"
     )
     for user_id in users:
         try:
@@ -438,6 +491,6 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("🛑 Бот остановлен")
+        logger.info(" Бот остановлен")
     finally:
         asyncio.run(close_db())
