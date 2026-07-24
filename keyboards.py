@@ -3,7 +3,7 @@ from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMar
 def get_main_menu():
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=" Мой статус"), KeyboardButton(text="👥 Рефералы")],
+            [KeyboardButton(text="📊 Мой статус"), KeyboardButton(text=" Рефералы")],
             [KeyboardButton(text="🏆 Топ рефереров"), KeyboardButton(text="💳 Тарифы")]
         ],
         resize_keyboard=True,
@@ -14,29 +14,24 @@ def get_main_menu():
 def get_tariff_buttons():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="🔹 1 месяц — 20$", callback_data="tariff_1m"),
-            InlineKeyboardButton(text=" 6 месяцев — 90$", callback_data="tariff_6m"),
+            InlineKeyboardButton(text="💳 1 месяц — 20$", callback_data="tariff_1m"),
+            InlineKeyboardButton(text="💳 6 месяцев — 90$", callback_data="tariff_6m"),
             InlineKeyboardButton(text="💳 12 месяцев — 200$", callback_data="tariff_12m")
         ]
     ])
     return keyboard
 
-def get_payment_method_buttons(plan: str):
+def get_payment_choice_buttons(plan: str):
+    """Две кнопки: получить адрес или перейти к оплате"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Оплатить сейчас", callback_data=f"pay_crypto_{plan}")],
-        [InlineKeyboardButton(text="Назад", callback_data="back_to_tariffs")]
+        [InlineKeyboardButton(text="📋 Получить адрес для перевода", callback_data=f"pay_direct_{plan}")],
+        [InlineKeyboardButton(text="🌐 Перейти к оплате на сайте", callback_data=f"pay_invoice_{plan}")],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="back_to_tariffs")]
     ])
     return keyboard
 
 def get_back_to_tariffs():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Назад к тарифам", callback_data="back_to_tariffs")]
-    ])
-    return keyboard
-
-def get_payment_url_buttons(invoice_url: str):
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💳 Перейти к оплате", url=invoice_url)],
-        [InlineKeyboardButton(text="Назад", callback_data="back_to_tariffs")]
+        [InlineKeyboardButton(text="🔙 Назад к тарифам", callback_data="back_to_tariffs")]
     ])
     return keyboard
