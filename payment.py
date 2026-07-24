@@ -30,7 +30,7 @@ NAMES = {
 }
 
 async def create_invoice(user_id: int, plan: str) -> dict:
-    """Создать инвойс в NOWPayments (только крипта)"""
+    """Создать инвойс в NOWPayments"""
     price_usd = PRICES.get(plan)
     if not price_usd:
         return {"error": "Неизвестный тариф"}
@@ -63,7 +63,7 @@ async def create_invoice(user_id: int, plan: str) -> dict:
             }
         else:
             error_msg = data.get("message", "Неизвестная ошибка")
-            logger.error(f"❌ Ошибка создания инвойса: {error_msg}")
+            logger.error(f" Ошибка создания инвойса: {error_msg}")
             return {"error": error_msg}
     
     except Exception as e:
