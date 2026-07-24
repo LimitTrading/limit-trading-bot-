@@ -4,7 +4,7 @@ def get_main_menu():
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="📊 Мой статус"), KeyboardButton(text="👥 Рефералы")],
-            [KeyboardButton(text="🏆 Топ рефереров"), KeyboardButton(text=" Тарифы")]
+            [KeyboardButton(text=" Топ рефереров"), KeyboardButton(text="💳 Тарифы")]
         ],
         resize_keyboard=True,
         input_field_placeholder="Выберите действие:"
@@ -34,9 +34,10 @@ def get_back_to_tariffs():
     ])
     return keyboard
 
-def get_payment_url_buttons(invoice_url: str):
+def get_copy_address_buttons(address: str):
+    """Кнопка для копирования адреса"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Оплатить сейчас", url=invoice_url)],
+        [InlineKeyboardButton(text="📋 Скопировать адрес", url=f"https://t.me/share/url?url={address}")],
         [InlineKeyboardButton(text="Назад", callback_data="back_to_tariffs")]
     ])
     return keyboard
