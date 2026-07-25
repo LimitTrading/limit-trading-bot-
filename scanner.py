@@ -1,28 +1,71 @@
 import requests
 import pandas as pd
-from datetime import datetime
+import time
+import json
+import os
+import random
+from datetime import datetime, timedelta
 from config import (
-    FALLBACK_SYMBOLS, EMA_PERIODS, MA_PERIODS,
-    MAX_DISTANCE_PERCENT, FRONT_RUN_PERCENT, STOP_PERCENT,
-    TP_BUFFER_PERCENT, TP_MAX_DISTANCE_PERCENT, TP_FIXED_PERCENT
+    FALLBACK_SYMBOLS, EMA_PERIODS, MA_PERIODS, MAX_DISTANCE_PERCENT,
+    FRONT_RUN_PERCENT, STOP_PERCENT, TP_BUFFER_PERCENT, TP_MAX_DISTANCE_PERCENT,
+    TP_FIXED_PERCENT, SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES
 )
 
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    'Accept': 'application/json',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Accept-Encoding': 'gzip, deflate'
+}
+REQUEST_TIMEOUT = 10
+
+HISTORY_FILE = "trades_history.json"
+SENT_SIGNALS_FILE = "sent_signals.json"
+TG_BLOCK_FILE = "tg_block.json"
+
+ACTIVE_TRADES = {}
+SENT_SIGNALS = set()
+TG_BLOCKS = {}
+
+COINGECKO_TO_EXCHANGE = {
+    'dogwifcoin': 'WIF', 'the-open-network': 'TON', 'hamster-kombat': 'HMSTR',
+    'wrapped-bitcoin': 'WBTC', 'staked-ether': 'STETH', 'internet-computer': 'ICP',
+    'near': 'NEAR', 'aptos': 'APT', 'arbitrum': 'ARB', 'optimism': 'OP',
+    'injective-protocol': 'INJ', 'sui': 'SUI', 'pepe': 'PEPE', 'bonk': 'BONK',
+    'floki': 'FLOKI', 'popcat': 'POPCAT', 'myro': 'MYRO', 'notcoin': 'NOT',
+    'dogs': 'DOGS', 'book-of-meme': 'BOME', 'meme': 'MEME', 'render-token': 'RNDR',
+    'fetch-ai': 'FET', 'artificial-superintelligence-alliance': 'FET', 'theta-token': 'THETA',
+    'immutable-x': 'IMX', 'the-sandbox': 'SAND', 'decentraland': 'MANA',
+    'axie-infinity': 'AXS', 'gala': 'GALA', 'enjin-coin': 'ENJ', 'chiliz': 'CHZ',
+    'flow': 'FLOW', 'tezos': 'XTZ', 'eos': 'EOS', 'iota': 'IOTA', 'neo': 'NEO',
+    'qtum': 'QTUM', 'ontology': 'ONT', 'icon': 'ICX', 'zilliqa': 'ZIL',
+    'harmony': 'ONE', 'celo': 'CELO', 'kusama': 'KSM', 'polkadot': 'DOT',
+    'cardano': 'ADA', 'solana': 'SOL', 'avalanche-2': 'AVAX', 'polygon': 'MATIC',
+    'binancecoin': 'BNB', 'ethereum': 'ETH', 'bitcoin': 'BTC', 'ripple': 'XRP',
+    'litecoin': 'LTC', 'bitcoin-cash': 'BCH', 'chainlink': 'LINK', 'uniswap': 'UNI',
 }
 
-def format_price(price):
-    if price < 0.0001: return f"{price:.8f}"
-    elif price < 0.01: return f"{price:.6f}"
-    elif price < 1: return f"{price:.4f}"
-    else: return f"{price:.2f}"
+# ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
+SLEEP_MESSAGES = [
+    "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
+    "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
+    "💤 Бот устал. Иду перезагружать мозги.",
+]
 
+# ================= ☀️ СООБЩЕНИЯ ДЛЯ ПРОБУЖДЕНИЯ =================
+WAKE_MESSAGES = [
+    "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
+    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
+    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
+]
+
+
+# ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
         url = f"https://open-api.bingx.com/openApi/swap/v2/quote/klines?symbol={symbol}-USDT&interval={interval_map.get(interval)}&limit=300"
-        data = requests.get(url, headers=HEADERS, timeout=10).json()
+        data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
         if data.get("code") != 0 or not data.get("data"): return None
         klines = data["data"]
         df = pd.DataFrame(klines, columns=["time","open","high","low","close","volume","turnover","amplitude","count","turnoverRate"])
@@ -30,14 +73,44 @@ def get_bingx(symbol, interval):
         df["time"] = pd.to_datetime(df["time"].astype(float), unit='ms')
         df.set_index("time", inplace=True)
         return df
-    except: return None
+    except Exception: return None
+
+def get_weex(symbol, interval):
+    try:
+        interval_map = {"1W": "1week", "1M": "1month"}
+        url = f"https://api.weex.com/api/market/v2/kline?symbol={symbol}USDT&period={interval_map.get(interval)}&limit=300"
+        data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
+        if data.get("code") != 0 or not data.get("data", {}).get("kline"): return None
+        klines = data["data"]["kline"]
+        df = pd.DataFrame(klines, columns=["time","open","high","low","close","volume","turnover"])
+        df = df.astype(float)
+        df["time"] = pd.to_datetime(df["time"].astype(float), unit='ms')
+        df.set_index("time", inplace=True)
+        return df
+    except Exception: return None
+
+def get_gate(symbol, interval):
+    try:
+        interval_map = {"1W": "1w", "1M": "1M"}
+        url = "https://api.gateio.ws/api/v4/futures/usdt/candlesticks"
+        params = {"contract": f"{symbol}_USDT", "interval": interval_map.get(interval), "limit": 300}
+        data = requests.get(url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
+        if not isinstance(data, list) or len(data) == 0: return None
+        df = pd.DataFrame(data)
+        df = df.rename(columns={"t": "time", "o": "open", "h": "high", "l": "low", "c": "close", "v": "volume"})
+        df = df[["time", "open", "high", "low", "close", "volume"]]
+        df = df.astype(float)
+        df["time"] = pd.to_datetime(df["time"].astype(float), unit='s')
+        df.set_index("time", inplace=True)
+        return df
+    except Exception: return None
 
 def get_okx(symbol, interval):
     try:
         interval_map = {"1W":"1W", "1M":"1M"}
         url = "https://www.okx.com/api/v5/market/candles"
         params = {"instId":f"{symbol}-USDT-SWAP", "bar":interval_map.get(interval, interval), "limit":"300"}
-        data = requests.get(url, params=params, headers=HEADERS, timeout=10).json()
+        data = requests.get(url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
         if data.get("code") != "0": return None
         candles = data["data"]
         df = pd.DataFrame(candles, columns=["time","open","high","low","close","volCcy","vol","volCcyQuote","confirm"])
@@ -46,15 +119,115 @@ def get_okx(symbol, interval):
         df.set_index("time", inplace=True)
         df["volume"] = df["vol"]
         return df.iloc[::-1]
-    except: return None
+    except Exception: return None
 
 def get_market_multi(symbol, tf):
     df = get_bingx(symbol, tf)
     if df is not None: return df, "BingX"
+    df = get_weex(symbol, tf)
+    if df is not None: return df, "Weex"
+    df = get_gate(symbol, tf)
+    if df is not None: return df, "Gate"
     df = get_okx(symbol, tf)
     if df is not None: return df, "OKX"
     return None, None
 
+def get_top_movers(count=25):
+    return FALLBACK_SYMBOLS[:count]
+
+
+# ================= 🔥 PUMP & DUMP RADAR =================
+def get_pump_dump_radar(count=10):
+    def try_mexc_spot():
+        try:
+            url = "https://api.mexc.com/api/v3/ticker/24hr"
+            data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
+            if isinstance(data, list):
+                coins = []
+                for item in data:
+                    sym = item.get('symbol', '')
+                    if sym.endswith('USDT'): sym = sym.replace('USDT', '')
+                    change = float(item.get('priceChangePercent', 0))
+                    vol = float(item.get('quoteVolume', 0))
+                    if vol > 500_000:
+                        coins.append({'symbol': sym, 'change': change, 'volume': vol})
+                if coins: return coins
+        except: pass
+        return None
+
+    def try_gate_spot():
+        try:
+            url = "https://api.gateio.ws/api/v4/spot/tickers"
+            data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
+            if isinstance(data, list):
+                coins = []
+                for item in data:
+                    pair = item.get('currency_pair', '')
+                    if pair.endswith('_USDT'): 
+                        sym = pair.replace('_USDT', '')
+                    else: continue
+                    change = float(item.get('change_percentage', 0))
+                    vol = float(item.get('quote_volume', 0))
+                    if vol > 500_000:
+                        coins.append({'symbol': sym, 'change': change, 'volume': vol})
+                if coins: return coins
+        except: pass
+        return None
+
+    def try_coingecko():
+        try:
+            url_gainers = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=percent_change_24h_desc&per_page=20&page=1&sparkline=false"
+            resp_g = requests.get(url_gainers, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            if resp_g.status_code == 429: return None
+            resp_g.raise_for_status()
+            data_g = resp_g.json()
+            time.sleep(6)
+            url_losers = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=percent_change_24h_asc&per_page=20&page=1&sparkline=false"
+            resp_l = requests.get(url_losers, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            if resp_l.status_code == 429:
+                data_l = []
+            else:
+                resp_l.raise_for_status()
+                data_l = resp_l.json()
+            coins = []
+            for item in data_g + data_l:
+                sym = item.get('symbol', '').upper()
+                cg_id = item.get('id', '')
+                if cg_id in COINGECKO_TO_EXCHANGE: sym = COINGECKO_TO_EXCHANGE[cg_id]
+                change = item.get('price_change_percentage_24h', 0)
+                vol = item.get('total_volume', 0)
+                if sym and change is not None and vol is not None and sym not in ['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD']:
+                    if vol > 500_000: 
+                        coins.append({'symbol': sym, 'change': float(change), 'volume': float(vol)})
+            seen = set()
+            unique_coins = []
+            for c in coins:
+                if c['symbol'] not in seen:
+                    seen.add(c['symbol'])
+                    unique_coins.append(c)
+            if unique_coins: return unique_coins
+        except: pass
+        return None
+
+    mexc_coins = try_mexc_spot() or []
+    gate_coins = try_gate_spot() or []
+    cg_coins = try_coingecko() or []
+    all_coins = mexc_coins + gate_coins + cg_coins
+    if not all_coins:
+        fallback_coins = [{'symbol': s, 'change': 0.0, 'volume': 1000000.0} for s in ["PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", "BOME", "MEME", "BRETT", "MOG", "TURBO", "NEIRO", "GOAT", "PNUT", "ACT"]]
+        return fallback_coins[:count], fallback_coins[:count]
+    seen = set()
+    unique_coins = []
+    for c in all_coins:
+        if c['symbol'] not in seen:
+            seen.add(c['symbol'])
+            unique_coins.append(c)
+    gainers = sorted([c for c in unique_coins if c['change'] > 0], key=lambda x: x['change'], reverse=True)[:count]
+    losers = sorted([c for c in unique_coins if c['change'] < 0], key=lambda x: x['change'])[:count]
+    return gainers, losers
+
+
+# ================= ИНДИКАТОРЫ =================
 def add_indicators(df):
     for p in EMA_PERIODS: df[f'ema_{p}'] = df['close'].ewm(span=p, adjust=False).mean()
     for p in MA_PERIODS: df[f'ma_{p}'] = df['close'].rolling(window=p).mean()
@@ -64,6 +237,82 @@ def add_indicators(df):
     df['atr'] = pd.concat([hl, hc, lc], axis=1).max(axis=1).rolling(window=14).mean()
     return df.dropna(subset=['close', 'open', 'high', 'low', 'volume'])
 
+
+# ================= ИСТОРИЯ И БЛОКИРОВКИ =================
+def load_history():
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, 'r', encoding='utf-8') as f: return json.load(f)
+        except: return []
+    return []
+
+def save_history(data):
+    with open(HISTORY_FILE, 'w', encoding='utf-8') as f: json.dump(data, f, indent=2, ensure_ascii=False)
+
+def load_sent_signals():
+    global SENT_SIGNALS
+    if os.path.exists(SENT_SIGNALS_FILE):
+        try:
+            with open(SENT_SIGNALS_FILE, 'r') as f:
+                data = json.load(f)
+                SENT_SIGNALS = set(data.get('signals', []))
+        except: SENT_SIGNALS = set()
+
+def save_sent_signals():
+    with open(SENT_SIGNALS_FILE, 'w') as f:
+        json.dump({'signals': list(SENT_SIGNALS)}, f)
+
+def load_active_trades_from_file():
+    global ACTIVE_TRADES
+    history = load_history()
+    for t in history:
+        if t['status'] == 'active':
+            key = f"{t['symbol']}_{t['timeframe_api']}"
+            ACTIVE_TRADES[key] = t
+
+def load_tg_blocks():
+    global TG_BLOCKS
+    if os.path.exists(TG_BLOCK_FILE):
+        try:
+            with open(TG_BLOCK_FILE, 'r') as f: TG_BLOCKS = json.load(f)
+        except: TG_BLOCKS = {}
+    else: TG_BLOCKS = {}
+
+def save_tg_blocks():
+    try:
+        with open(TG_BLOCK_FILE, 'w') as f: json.dump(TG_BLOCKS, f)
+    except: pass
+
+def is_message_blocked(message_key):
+    if message_key in TG_BLOCKS:
+        block_time = datetime.fromisoformat(TG_BLOCKS[message_key])
+        if datetime.now() - block_time < timedelta(hours=1): return True
+    return False
+
+def block_message(message_key):
+    TG_BLOCKS[message_key] = datetime.now().isoformat()
+    keys_to_remove = [k for k, v in TG_BLOCKS.items() if datetime.now() - datetime.fromisoformat(v) >= timedelta(hours=1)]
+    for k in keys_to_remove: del TG_BLOCKS[k]
+    save_tg_blocks()
+
+def has_active_trade_for_symbol(symbol):
+    for key, trade in ACTIVE_TRADES.items():
+        if trade['symbol'] == symbol and trade['status'] == 'active': return True
+    return False
+
+def has_sent_signal_for_symbol(symbol):
+    for signal_key in SENT_SIGNALS:
+        if signal_key.startswith(f"{symbol}_"): return True
+    return False
+
+def format_price(price):
+    if price < 0.0001: return f"{price:.8f}"
+    elif price < 0.01: return f"{price:.6f}"
+    elif price < 1: return f"{price:.4f}"
+    else: return f"{price:.2f}"
+
+
+# ================= 🔥 РАСЧЕТ TP/SL =================
 def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     last = df.iloc[-1]
     levels = {}
@@ -109,8 +358,14 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     rr_ratio = reward / risk if risk > 0 else 0
     return sl, tp, rr_ratio
 
-def find_best_signal(df, symbol, tf_api, source):
+
+# ================= ПОИСК СИГНАЛА (БЕЗ "Источник" и "Уровень") =================
+def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
+    signal_key = f"{symbol}_{tf_api}"
+    
+    if has_active_trade_for_symbol(symbol): 
+        return None
     
     last = df.iloc[-1]
     price = last['close']
@@ -136,20 +391,232 @@ def find_best_signal(df, symbol, tf_api, source):
     
     sl, tp, rr_ratio = calculate_tp_sl(df, entry_price, direction, atr, best['name'])
 
-    arrow = "🟢" if direction == "LONG" else "🔴"
-    entry_text = f"Вход: ${format_price(entry_price)}"
+    is_market = (direction == "SHORT" and price >= entry_price) or (direction == "LONG" and price <= entry_price)
+    if is_market:
+        entry_text = f"РЫНОЧНАЯ: ${format_price(price)}"
+    else:
+        entry_text = f"ЛИМИТ: ${format_price(entry_price)} (опережение {FRONT_RUN_PERCENT*100:.0f}%)"
+
+    trade_data = {
+        'id': f"{symbol}_{tf_api}_{best['name']}_{datetime.now().strftime('%Y%m%d%H%M')}",
+        'timestamp': datetime.now().isoformat(),
+        'symbol': symbol, 'timeframe_api': tf_api, 'timeframe_display': tf_display,
+        'direction': direction, 'level': best['name'], 'entry': entry_price, 'sl': sl, 'tp': tp,
+        'status': 'active', 'result': None, 'pnl_percent': None, 'closed_at': None,
+        'source': source
+    }
+    ACTIVE_TRADES[signal_key] = trade_data
     
+    history = load_history()
+    history.append(trade_data)
+    save_history(history)
+
+    arrow = "" if direction == "LONG" else ""
+    radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
+    
+    # ✅ УБРАНЫ "Источник" и "Уровень" — только суть!
     return {
         'message': (
-            f"{arrow} <b>{direction}: {symbol}</b>\n"
+            f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"🛡️ Стоп: ${format_price(sl)}\n"
-            f" Тейк: ${format_price(tp)}\n"
+            f"️ Стоп: ${format_price(sl)}\n"
+            f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
-        'symbol': symbol,
         'direction': direction,
-        'entry': entry_price,
-        'sl': sl,
-        'tp': tp
+        'message_key': f"{symbol}_{tf_api}_{direction}"
     }
+
+
+# ================= МОНИТОРИНГ СДЕЛОК =================
+def monitor_trades_loop(send_to_subscribers_func):
+    """
+    Цикл мониторинга сделок.
+    send_to_subscribers_func - функция для отправки сообщений подписчикам
+    """
+    print("🔍 Мониторинг сделок запущен")
+    while True:
+        for signal_key, trade in list(ACTIVE_TRADES.items()):
+            try:
+                price = None
+                symbol = trade['symbol']
+                source = trade.get('source', 'OKX')
+                
+                # Пробуем получить цену с биржи-источника
+                if source == "BingX":
+                    try:
+                        url = f"https://open-api.bingx.com/openApi/swap/v2/quote/ticker?symbol={symbol}-USDT"
+                        r = requests.get(url, headers=HEADERS, timeout=5)
+                        data = r.json()
+                        if data.get("code") == 0 and data.get("data"): 
+                            price = float(data["data"]["lastPrice"])
+                    except: pass
+                        
+                elif source == "Gate":
+                    try:
+                        url = f"https://api.gateio.ws/api/v4/futures/usdt/tickers?contract={symbol}_USDT"
+                        r = requests.get(url, headers=HEADERS, timeout=5)
+                        data = r.json()
+                        if isinstance(data, list) and len(data) > 0: 
+                            price = float(data[0].get('last', 0))
+                    except: pass
+                        
+                elif source == "OKX":
+                    try:
+                        url = f"https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP"
+                        r = requests.get(url, headers=HEADERS, timeout=5)
+                        data = r.json()
+                        if data.get("code") == "0" and data.get("data"): 
+                            price = float(data["data"][0]["last"])
+                    except: pass
+                
+                # Фоллбэк на OKX
+                if price is None or price == 0:
+                    try:
+                        url = f"https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP"
+                        r = requests.get(url, headers=HEADERS, timeout=5)
+                        data = r.json()
+                        if data.get("code") == "0" and data.get("data"): 
+                            price = float(data["data"][0]["last"])
+                    except: pass
+                
+                if price is None or price == 0: 
+                    continue
+                
+                hit_tp = hit_sl = False
+                if trade['direction'] == 'LONG':
+                    if price >= trade['tp']: hit_tp = True
+                    elif price <= trade['sl']: hit_sl = True
+                else:
+                    if price <= trade['tp']: hit_tp = True
+                    elif price >= trade['sl']: hit_sl = True
+                
+                if hit_tp:
+                    pnl = abs((trade['tp'] - trade['entry']) / trade['entry'] * 100) if trade['entry'] else 0
+                    print(f"  🏆 ЗАКРЫТ TP ПО {symbol}! PnL: +{pnl:.2f}%")
+                    
+                    trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
+                    
+                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    send_to_subscribers_func(msg)
+                    
+                    del ACTIVE_TRADES[signal_key]
+                    history = load_history()
+                    for i, t in enumerate(history):
+                        if t['id'] == trade['id']:
+                            history[i] = trade
+                            break
+                    save_history(history)
+                    
+                elif hit_sl:
+                    pnl = -abs((trade['sl'] - trade['entry']) / trade['entry'] * 100) if trade['entry'] else 0
+                    print(f"  🛑 ЗАКРЫТ SL ПО {symbol}! PnL: {pnl:.2f}%")
+                    
+                    trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
+                    
+                    msg = f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
+                    send_to_subscribers_func(msg)
+                    
+                    del ACTIVE_TRADES[signal_key]
+                    history = load_history()
+                    for i, t in enumerate(history):
+                        if t['id'] == trade['id']:
+                            history[i] = trade
+                            break
+                    save_history(history)
+                    
+            except Exception as e:
+                print(f"  ❌ Ошибка мониторинга {trade['symbol']}: {e}")
+        
+        time.sleep(MONITOR_INTERVAL_MINUTES * 60)
+
+
+# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА =================
+def scanner_loop(send_to_subscribers_func):
+    """
+    Основной цикл сканера.
+    send_to_subscribers_func - функция для отправки сообщений подписчикам
+    """
+    print("🚀 Сканер запущен")
+    load_active_trades_from_file()
+    load_sent_signals()
+    load_tg_blocks()
+    print(f"📂 Загружено {len(ACTIVE_TRADES)} активных сделок")
+    
+    last_night_mode = False
+    
+    while True:
+        now = datetime.now()
+        msk_hour = (now.hour + 3) % 24
+        
+        if 0 <= msk_hour < 6:
+            if not last_night_mode:
+                send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
+                last_night_mode = True
+            time.sleep(600)
+            continue
+        
+        if last_night_mode:
+            send_to_subscribers_func(random.choice(WAKE_MESSAGES))
+            last_night_mode = False
+        
+        print(f"\n [{now.strftime('%H:%M')}] Цикл...")
+        
+        gainers, losers = get_pump_dump_radar(10)
+        radar_symbols = [g['symbol'] for g in gainers] + [l['symbol'] for l in losers]
+        
+        radar_dict = {}
+        for i, g in enumerate(gainers, 1):
+            radar_dict[g['symbol']] = {'emoji': '', 'text': f'Топ роста #{i}'}
+        for i, l in enumerate(losers, 1):
+            radar_dict[l['symbol']] = {'emoji': '📉', 'text': f'Топ падения #{i}'}
+        
+        regular_symbols = list(set(get_top_movers(25)))
+        symbols = list(set(radar_symbols + regular_symbols))
+        
+        print(f"📊 Сканирую {len(symbols)} монет")
+        
+        monthly_directions = {}
+        print(" Сканирую Месяц...")
+        
+        for symbol in symbols:
+            if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
+            
+            df, source = get_market_multi(symbol, "1M")
+            if df is not None:
+                df = add_indicators(df)
+                if len(df) > 0:
+                    radar_info = radar_dict.get(symbol)
+                    sig = find_best_signal(df, symbol, "1M", "Месяц", source, radar_info)
+                    if sig:
+                        monthly_directions[symbol] = sig['direction']
+                        send_to_subscribers_func(sig['message'])
+                        SENT_SIGNALS.add(sig['message_key'])
+                        save_sent_signals()
+                        print(f"✅ {symbol} (Месяц): {sig['direction']}")
+                        time.sleep(1.5)
+            time.sleep(0.3)
+        
+        print("📆 Сканирую Неделю...")
+        
+        for symbol in symbols:
+            if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
+            
+            df, source = get_market_multi(symbol, "1W")
+            if df is not None:
+                df = add_indicators(df)
+                if len(df) > 0:
+                    radar_info = radar_dict.get(symbol)
+                    sig = find_best_signal(df, symbol, "1W", "Неделя", source, radar_info)
+                    if sig:
+                        if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
+                            continue
+                        send_to_subscribers_func(sig['message'])
+                        SENT_SIGNALS.add(sig['message_key'])
+                        save_sent_signals()
+                        print(f"✅ {symbol} (Неделя): {sig['direction']}")
+                        time.sleep(1.5)
+            time.sleep(0.3)
+        
+        print(f" Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
+        time.sleep(SCAN_INTERVAL_MINUTES * 60)
