@@ -7,14 +7,7 @@ import sys
 import signal
 import threading
 import random
-import asyncio
-import logging
-import psycopg2
 from datetime import datetime, timedelta
-from aiogram import Bot, Dispatcher, F
-from aiogram.filters import Command
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
-from aiohttp import web
 
 # ================= 🔥 PID ЗАЩИТА ОТ ДУБЛЕЙ 🔥 =================
 PID_FILE = "bot.pid"
@@ -42,11 +35,9 @@ signal.signal(signal.SIGINT, cleanup_pid)
 print(f"✅ PID защита активна (PID: {os.getpid()})")
 
 # ================= КОНФИГУРАЦИЯ =================
-TG_BOT_TOKEN = os.environ.get('TG_BOT_TOKEN', '')
-ADMIN_ID = int(os.environ.get('ADMIN_ID', '0'))
-DATABASE_URL = os.environ.get('DATABASE_URL', '')
-NOWPAYMENTS_API_KEY = os.environ.get('NOWPAYMENTS_API_KEY', '')
-WEBHOOK_URL = os.environ.get('WEBHOOK_URL', 'https://limit-trading-bot-production.up.railway.app/webhook')
+TG_BOT_TOKEN = os.environ.get('TG_BOT_TOKEN', '8621032264:AAHZASh4WK5kBSvHg9i3qoX9FLlB8mmR_2w')
+TG_CHAT_ID = os.environ.get('TG_CHAT_ID', '-1003130189488')
+TG_TOPIC_ID = os.environ.get('TG_TOPIC_ID', '36934')
 
 FALLBACK_SYMBOLS = [
     "PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", 
@@ -78,9 +69,10 @@ SENT_SIGNALS = set()
 TG_BLOCKS = {}
 
 HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'en-US,en;q=0.9'
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Accept-Encoding': 'gzip, deflate'
 }
 REQUEST_TIMEOUT = 10
 
@@ -102,162 +94,25 @@ COINGECKO_TO_EXCHANGE = {
     'litecoin': 'LTC', 'bitcoin-cash': 'BCH', 'chainlink': 'LINK', 'uniswap': 'UNI',
 }
 
-# =================  СООБЩЕНИЯ ДЛЯ СНА =================
+# ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
-    "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    " Рынок сосет, и я сосу. До утра, бандиты.",
-    "💤 Бот устал. Иду перезагружать мозги.",
-    " Устал как собака. До утра!",
-    "🛌 Бот уходит в спячку. Кто разбудит раньше 6 утра – тому короткий шорт по рынку.",
+    "😴 Всё, заебался я этот рынок сканировать. Иду спать, а то сейчас начну лонговать на хаях.",
+    "🛑 Рынок сосет. До утра, бандиты.",
+    "💤 Бот устал. Иду перезагружать мозги, а то эта херня с курсом мне сны портит.",
+    "🛌 Всё, нахер этот трейдинг. Иду спать, чтоб не видеть эти красные свечи.",
+    "🥱 Устал как собака. До утра, а то график совсем в жопу пошел.",
 ]
 
+# ================= ☀️ СООБЩЕНИЯ ДЛЯ ПРОБУЖДЕНИЯ =================
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
-    " Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
-    "💪 Выспался как младенец. Готов находить точки входа!",
-    "🔥 Бот на связи! Кто тут хочет заработать?",
+    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги, а не херню.",
+    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
+    "💪 Выспался как младенец. Готов находить точки входа, пока вы пьете свой кофе.",
+    "🔥 Бот на связи! Кто тут хочет заработать, а не просто смотреть на графики?",
 ]
 
-# ================= ️ БАЗА ДАННЫХ (PostgreSQL) =================
-def get_db_connection():
-    return psycopg2.connect(DATABASE_URL)
-
-def init_db():
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS users (
-            user_id BIGINT PRIMARY KEY,
-            username TEXT,
-            referred_by BIGINT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS subscriptions (
-            user_id BIGINT PRIMARY KEY,
-            end_date TIMESTAMP NOT NULL,
-            is_trial BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS signals_log (
-            id SERIAL PRIMARY KEY,
-            user_id BIGINT,
-            symbol TEXT,
-            direction TEXT,
-            timeframe TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    ''')
-    conn.commit()
-    conn.close()
-    print("✅ База данных инициализирована")
-
-def get_or_create_user(user_id, username=None, referred_by=None):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('''
-        INSERT INTO users (user_id, username, referred_by) 
-        VALUES (%s, %s, %s)
-        ON CONFLICT (user_id) DO NOTHING
-    ''', (user_id, username, referred_by))
-    conn.commit()
-    conn.close()
-
-def check_subscription(user_id):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('SELECT end_date, is_trial FROM subscriptions WHERE user_id = %s', (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    
-    if not row:
-        return {'status': 'none'}
-    
-    end_date, is_trial = row
-    now = datetime.now()
-    
-    if end_date < now:
-        return {'status': 'expired'}
-    
-    days_left = (end_date - now).days
-    status = 'trial' if is_trial else 'premium'
-    
-    return {
-        'status': status,
-        'end_date': end_date,
-        'days_left': days_left,
-        'hours_left': (end_date - now).total_seconds() / 3600
-    }
-
-def activate_trial(user_id):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    end_date = datetime.now() + timedelta(days=3)
-    cursor.execute('''
-        INSERT INTO subscriptions (user_id, end_date, is_trial) 
-        VALUES (%s, %s, TRUE)
-        ON CONFLICT (user_id) DO UPDATE SET end_date = %s, is_trial = TRUE
-    ''', (user_id, end_date, end_date))
-    conn.commit()
-    conn.close()
-
-def add_subscription(user_id, days):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    end_date = datetime.now() + timedelta(days=days)
-    cursor.execute('''
-        INSERT INTO subscriptions (user_id, end_date, is_trial) 
-        VALUES (%s, %s, FALSE)
-        ON CONFLICT (user_id) DO UPDATE SET end_date = %s, is_trial = FALSE
-    ''', (user_id, end_date, end_date))
-    conn.commit()
-    conn.close()
-    return end_date
-
-def remove_subscription(user_id):
-    """Полностью удаляет пользователя из подписок"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('DELETE FROM subscriptions WHERE user_id = %s', (user_id,))
-    conn.commit()
-    conn.close()
-
-def get_all_subscribers():
-    """Возвращает список user_id всех активных подписчиков"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('SELECT user_id FROM subscriptions WHERE end_date > NOW()')
-    users = [row[0] for row in cursor.fetchall()]
-    conn.close()
-    return users
-
-def get_signals_today(user_id):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    today = datetime.now().date()
-    cursor.execute('''
-        SELECT COUNT(*) FROM signals_log 
-        WHERE user_id = %s AND DATE(created_at) = %s
-    ''', (user_id, today))
-    count = cursor.fetchone()[0]
-    conn.close()
-    return count
-
-def log_signal(user_id, symbol, direction, timeframe):
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('''
-        INSERT INTO signals_log (user_id, symbol, direction, timeframe) 
-        VALUES (%s, %s, %s, %s)
-    ''', (user_id, symbol, direction, timeframe))
-    conn.commit()
-    conn.close()
-
-# ================= 🔥 ФУНКЦИИ БИРЖ =================
+# ================= 🔥 ФУНКЦИИ БИРЖ (ГРАФИКИ) =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -572,7 +427,7 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     rr_ratio = reward / risk if risk > 0 else 0
     return sl, tp, rr_ratio
 
-# ================= ПОИСК СИГНАЛА (БЕЗ "Источник" и "Уровень") =================
+# ================= ПОИСК СИГНАЛА =================
 def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
     signal_key = f"{symbol}_{tf_api}"
@@ -624,15 +479,15 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     history.append(trade_data)
     save_history(history)
 
-    arrow = "" if direction == "LONG" else ""
+    arrow = "🟢" if direction == "LONG" else "🔴"
     radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
     
-    # ✅ УБРАНЫ "Источник" и "Уровень" — только суть!
+    # ✅ ИЗМЕНЕНО ТОЛЬКО ЗДЕСЬ: убраны "Источник" и "Уровень"
     return {
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
-            f" {entry_text}\n"
-            f"️ Стоп: ${format_price(sl)}\n"
+            f"📍 {entry_text}\n"
+            f"🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
@@ -654,29 +509,6 @@ def send_to_telegram(message, message_key=None):
     except Exception as e:
         print(f"  ❌ Ошибка отправки в Telegram: {e}")
 
-def send_to_subscribers(message):
-    """Отправляет сообщение всем платным подписчикам в личку"""
-    subscribers = get_all_subscribers()
-    if not subscribers:
-        print("  ⚠️ Нет активных подписчиков, сигнал не отправлен")
-        return 0
-    
-    sent_count = 0
-    for user_id in subscribers:
-        try:
-            url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-            requests.post(url, json={
-                'chat_id': user_id,
-                'text': message,
-                'parse_mode': 'HTML',
-                'disable_web_page_preview': True
-            }, timeout=10)
-            sent_count += 1
-        except Exception as e:
-            print(f"  ❌ Ошибка отправки пользователю {user_id}: {e}")
-    
-    return sent_count
-
 def get_updates(offset=0):
     try:
         url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getUpdates"
@@ -684,98 +516,7 @@ def get_updates(offset=0):
         return requests.get(url, params=params, timeout=5).json()
     except: return {'result': []}
 
-# =================  ОПЛАТА (NOWPayments) =================
-PRICES = {
-    "1m": 20,
-    "6m": 90,
-    "12m": 200
-}
-
-DAYS = {
-    "1m": 30,
-    "6m": 180,
-    "12m": 365
-}
-
-NAMES = {
-    "1m": "1 месяц",
-    "6m": "6 месяцев",
-    "12m": "12 месяцев"
-}
-
-def create_payment_nowpayments(user_id, plan):
-    """Прямой платеж — возвращает адрес"""
-    price_usd = PRICES.get(plan)
-    if not price_usd:
-        return {"error": "Неизвестный тариф"}
-    
-    payload = {
-        "price_amount": price_usd,
-        "price_currency": "usd",
-        "pay_currency": "usdttrc20",
-        "order_id": f"user_{user_id}_plan_{plan}",
-        "order_description": f"Подписка Limit Trading Bot - {NAMES[plan]}",
-        "ipn_callback_url": WEBHOOK_URL,
-        "success_url": "https://t.me/limit_trading_signals_bot",
-        "cancel_url": "https://t.me/limit_trading_signals_bot"
-    }
-    
-    try:
-        response = requests.post(
-            "https://api.nowpayments.io/v1/payment",
-            headers={"x-api-key": NOWPAYMENTS_API_KEY, "Content-Type": "application/json"},
-            json=payload,
-            timeout=10
-        )
-        data = response.json()
-        
-        if response.status_code in [200, 201]:
-            return {
-                "payment_id": data.get("payment_id"),
-                "pay_address": data.get("pay_address"),
-                "pay_amount": data.get("pay_amount"),
-            }
-        else:
-            return {"error": data.get("message", "Ошибка")}
-    except Exception as e:
-        return {"error": str(e)}
-
-def create_invoice_nowpayments(user_id, plan):
-    """Invoice — возвращает ссылку на страницу оплаты"""
-    price_usd = PRICES.get(plan)
-    if not price_usd:
-        return {"error": "Неизвестный тариф"}
-    
-    payload = {
-        "price_amount": price_usd,
-        "price_currency": "usd",
-        "order_id": f"user_{user_id}_plan_{plan}_invoice",
-        "order_description": f"Подписка Limit Trading Bot - {NAMES[plan]}",
-        "ipn_callback_url": WEBHOOK_URL,
-        "success_url": "https://t.me/limit_trading_signals_bot",
-        "cancel_url": "https://t.me/limit_trading_signals_bot"
-    }
-    
-    try:
-        response = requests.post(
-            "https://api.nowpayments.io/v1/invoice",
-            headers={"x-api-key": NOWPAYMENTS_API_KEY, "Content-Type": "application/json"},
-            json=payload,
-            timeout=10
-        )
-        data = response.json()
-        
-        if response.status_code in [200, 201]:
-            return {
-                "invoice_id": data.get("id"),
-                "invoice_url": data.get("invoice_url"),
-            }
-        else:
-            return {"error": data.get("message", "Ошибка")}
-    except Exception as e:
-        return {"error": str(e)}
-
-# ================= 🔥 КОМАНДЫ =================
+# ================= 🔥 КОМАНДЫ (/emastats + /pnlmonths) =================
 def handle_commands():
     print("📱 Обработчик команд запущен")
     offset = 0
@@ -787,102 +528,37 @@ def handle_commands():
                     offset = update['update_id'] + 1
                     if 'message' in update and 'text' in update['message']:
                         text = update['message']['text'].strip()
-                        chat_id = update['message']['chat']['id']
-                        user_id = update['message']['from']['id']
-                        username = update['message']['from'].get('username')
                         
-                        # /start
-                        if text == '/start' or text.startswith('/start '):
-                            get_or_create_user(user_id, username)
-                            sub = check_subscription(user_id)
-                            
-                            if user_id == ADMIN_ID:
-                                send_to_telegram_chat(chat_id, "👑 Панель администратора\n\nКоманды:\n/admin_stats — статистика\n/admin_add user_id days — добавить подписку\n/admin_remove user_id — удалить подписку")
-                            elif sub['status'] == 'none':
-                                activate_trial(user_id)
-                                send_to_telegram_chat(chat_id, "🎉 Вам активирован триал на 3 дня!\nВы будете получать до 3 сигналов в день.")
-                            elif sub['status'] == 'premium':
-                                send_to_telegram_chat(chat_id, f"✅ Подписка активна!\n📆 Осталось дней: {sub['days_left']}")
-                            else:
-                                send_to_telegram_chat(chat_id, f"⏳ Триал активен. Осталось часов: {sub['hours_left']:.0f}")
-                        
-                        # /pay — меню оплаты
-                        elif text == '/pay':
-                            keyboard = {
-                                'inline_keyboard': [
-                                    [{'text': '💳 Тарифы и оплата', 'callback_data': 'show_tariffs'}]
-                                ]
-                            }
-                            send_to_telegram_chat(chat_id, "💳 Выберите тариф для оплаты:", reply_markup=keyboard)
-                        
-                        # /admin_stats
-                        elif text == '/admin_stats':
-                            if user_id != ADMIN_ID: continue
-                            subscribers = get_all_subscribers()
-                            send_to_telegram_chat(chat_id, f"📊 Активных подписчиков: {len(subscribers)}")
-                        
-                        # /admin_add user_id days
-                        elif text.startswith('/admin_add'):
-                            if user_id != ADMIN_ID: continue
-                            args = text.split()
-                            if len(args) != 3:
-                                send_to_telegram_chat(chat_id, "Использование: /admin_add user_id days")
-                                continue
-                            try:
-                                target_user = int(args[1])
-                                days = int(args[2])
-                                end_date = add_subscription(target_user, days)
-                                send_to_telegram_chat(chat_id, f"✅ Добавлено {days} дней пользователю {target_user}. До: {end_date.strftime('%d.%m.%Y')}")
-                            except ValueError:
-                                send_to_telegram_chat(chat_id, "Ошибка: user_id и days должны быть числами")
-                        
-                        # /admin_remove user_id
-                        elif text.startswith('/admin_remove'):
-                            if user_id != ADMIN_ID: continue
-                            args = text.split()
-                            if len(args) != 2:
-                                send_to_telegram_chat(chat_id, "Использование: /admin_remove user_id")
-                                continue
-                            try:
-                                target_user = int(args[1])
-                                remove_subscription(target_user)
-                                send_to_telegram_chat(chat_id, f"✅ Подписка пользователя {target_user} полностью удалена")
-                            except ValueError:
-                                send_to_telegram_chat(chat_id, "Ошибка: user_id должен быть числом")
-                        
-                        # /emastats
-                        elif text == '/emastats':
+                        if text == '/emastats':
                             history = load_history()
                             closed = [t for t in history if t['status'] in ['hit_tp', 'hit_sl']]
                             active_count = len(ACTIVE_TRADES)
                             
                             if not closed and active_count == 0:
-                                send_to_telegram_chat(chat_id, " Статистика: сделок еще нет")
+                                send_to_telegram("📊 Статистика: сделок еще нет")
                             else:
                                 wins = sum(1 for t in closed if t['result'] == 'win')
                                 losses = sum(1 for t in closed if t['result'] == 'loss')
                                 total = len(closed)
                                 win_rate = (wins / total * 100) if total > 0 else 0
                                 total_pnl = sum(t.get('pnl_percent', 0) or 0 for t in closed)
-                                
                                 active_text = f"\n\n🔥 Активные сделки: {active_count}"
                                 pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
                                 pnl_sign = "+" if total_pnl >= 0 else ""
                                 
-                                send_to_telegram_chat(chat_id, f"🤖 СТАТИСТИКА{active_text}\n"
+                                send_to_telegram(f"🤖 СТАТИСТИКА{active_text}\n"
                                                  f"━━━━━━━━━━━━━━━━━━━\n"
                                                  f"📈 Всего закрыто: {total}\n"
                                                  f"✅ Винрейт: {win_rate:.1f}%\n"
                                                  f"❌ SL: {losses}\n"
                                                  f"{pnl_emoji} Общий PnL: {pnl_sign}{total_pnl:.1f}%")
                         
-                        # /pnlmonths
                         elif text == '/pnlmonths':
                             history = load_history()
                             closed = [t for t in history if t['status'] in ['hit_tp', 'hit_sl']]
                             
                             if not closed:
-                                send_to_telegram_chat(chat_id, "📅 Статистика по месяцам: данных еще нет")
+                                send_to_telegram("📅 Статистика по месяцам: данных еще нет")
                             else:
                                 month_names = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", 
                                                "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
@@ -907,43 +583,28 @@ def handle_commands():
                                                 monthly_counts[m_name]['losses'] += 1
                                         except: pass
                                 
-                                msg = " PNL ПО МЕСЯЦАМ\n\n"
+                                msg = "📅 PNL ПО МЕСЯЦАМ\n\n"
                                 for m_name in month_names:
                                     if m_name in monthly_pnl:
                                         pnl = monthly_pnl[m_name]
                                         wins = monthly_counts[m_name]['wins']
                                         losses = monthly_counts[m_name]['losses']
                                         
-                                        emoji = "🟢" if pnl >= 0 else ""
+                                        emoji = "🟢" if pnl >= 0 else "🔴"
                                         sign = "+" if pnl >= 0 else ""
                                         msg += f"{emoji} {m_name}: {sign}{pnl:.1f}% ({wins}W / {losses}L)\n"
                                 
-                                msg += "\n️ Для общего анализа: /emastats"
-                                send_to_telegram_chat(chat_id, msg)
+                                msg += "\n⚠️ Для общего анализа: /emastats"
+                                send_to_telegram(msg)
         except Exception as e:
-            print(f"️ Ошибка команды: {e}")
+            print(f"⚠️ Ошибка команды: {e}")
         time.sleep(COMMAND_CHECK_INTERVAL)
-
-def send_to_telegram_chat(chat_id, message, reply_markup=None):
-    """Отправляет сообщение в конкретный чат"""
-    try:
-        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-        payload = {
-            'chat_id': chat_id,
-            'text': message,
-            'parse_mode': 'HTML',
-            'disable_web_page_preview': True
-        }
-        if reply_markup:
-            payload['reply_markup'] = reply_markup
-        requests.post(url, json=payload, timeout=10)
-    except Exception as e:
-        print(f"  ❌ Ошибка отправки: {e}")
 
 # ================= 🔥 МОНИТОРИНГ =================
 def monitor_trades():
     print("🔍 Мониторинг сделок запущен")
     while True:
+        updated = False
         for signal_key, trade in list(ACTIVE_TRADES.items()):
             try:
                 price = None
@@ -957,7 +618,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == 0 and data.get("data"): 
                             price = float(data["data"]["lastPrice"])
-                    except: pass
+                    except Exception: pass
                         
                 elif source == "Gate":
                     try:
@@ -966,7 +627,7 @@ def monitor_trades():
                         data = r.json()
                         if isinstance(data, list) and len(data) > 0: 
                             price = float(data[0].get('last', 0))
-                    except: pass
+                    except Exception: pass
                         
                 elif source == "OKX":
                     try:
@@ -975,7 +636,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == "0" and data.get("data"): 
                             price = float(data["data"][0]["last"])
-                    except: pass
+                    except Exception: pass
                 
                 if price is None or price == 0:
                     try:
@@ -984,7 +645,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == "0" and data.get("data"): 
                             price = float(data["data"][0]["last"])
-                    except: pass
+                    except Exception: pass
                 
                 if price is None or price == 0: 
                     continue
@@ -1002,10 +663,7 @@ def monitor_trades():
                     print(f"  🏆 ЗАКРЫТ TP ПО {symbol}! PnL: +{pnl:.2f}%")
                     
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
-                    
-                    # Отправляем всем подписчикам
-                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
-                    send_to_subscribers(msg)
+                    send_to_telegram(f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%")
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -1014,15 +672,14 @@ def monitor_trades():
                             history[i] = trade
                             break
                     save_history(history)
+                    updated = True
                     
                 elif hit_sl:
                     pnl = -abs((trade['sl'] - trade['entry']) / trade['entry'] * 100) if trade['entry'] else 0
                     print(f"  🛑 ЗАКРЫТ SL ПО {symbol}! PnL: {pnl:.2f}%")
                     
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
-                    
-                    msg = f" <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
-                    send_to_subscribers(msg)
+                    send_to_telegram(f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%")
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -1031,9 +688,10 @@ def monitor_trades():
                             history[i] = trade
                             break
                     save_history(history)
+                    updated = True
                     
             except Exception as e:
-                print(f"  ❌ Ошибка мониторинга {trade['symbol']}: {e}")
+                print(f"  ❌ Критическая ошибка мониторинга {trade['symbol']}: {e}")
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
@@ -1055,13 +713,13 @@ def run_bot():
         
         if 0 <= msk_hour < 6:
             if not last_night_mode:
-                send_to_subscribers(random.choice(SLEEP_MESSAGES))
+                send_to_telegram(random.choice(SLEEP_MESSAGES))
                 last_night_mode = True
             time.sleep(600)
             continue
         
         if last_night_mode:
-            send_to_subscribers(random.choice(WAKE_MESSAGES))
+            send_to_telegram(random.choice(WAKE_MESSAGES))
             last_night_mode = False
         
         print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
@@ -1081,7 +739,7 @@ def run_bot():
         print(f"📊 Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
-        print(" Сканирую Месяц...")
+        print("📅 Сканирую Месяц...")
         
         for symbol in symbols:
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
@@ -1094,16 +752,12 @@ def run_bot():
                     sig = find_best_signal(df, symbol, "1M", "Месяц", source, radar_info)
                     if sig:
                         monthly_directions[symbol] = sig['direction']
-                        # ✅ Отправляем только платным подписчикам
-                        sent = send_to_subscribers(sig['message'])
-                        if sent > 0:
-                            SENT_SIGNALS.add(sig['message_key'])
-                            save_sent_signals()
-                            print(f"✅ {symbol} (Месяц): {sig['direction']} — отправлено {sent} юзерам")
+                        send_to_telegram(sig['message'], sig['message_key'])
+                        print(f"✅ {symbol} (Месяц): {sig['direction']}")
                         time.sleep(1.5)
             time.sleep(0.3)
         
-        print(" Сканирую Неделю...")
+        print("📆 Сканирую Неделю...")
         
         for symbol in symbols:
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
@@ -1117,183 +771,13 @@ def run_bot():
                     if sig:
                         if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
                             continue
-                        sent = send_to_subscribers(sig['message'])
-                        if sent > 0:
-                            SENT_SIGNALS.add(sig['message_key'])
-                            save_sent_signals()
-                            print(f"✅ {symbol} (Неделя): {sig['direction']} — отправлено {sent} юзерам")
+                        send_to_telegram(sig['message'], sig['message_key'])
+                        print(f"✅ {symbol} (Неделя): {sig['direction']}")
                         time.sleep(1.5)
             time.sleep(0.3)
         
         print(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
         time.sleep(SCAN_INTERVAL_MINUTES * 60)
 
-# ================= 🌐 WEBHOOK + AIOPAY (для кнопок оплаты) =================
-async def start_aiogram_bot():
-    """Запускает aiogram бота для обработки inline-кнопок оплаты"""
-    bot = Bot(token=TG_BOT_TOKEN)
-    dp = Dispatcher()
-    
-    @dp.callback_query(F.data == 'show_tariffs')
-    async def show_tariffs(callback):
-        text = (
-            f"💳 <b>Выберите тариф</b>\n\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n"
-            f"💳 <b>1 месяц</b> — 20$\n\n"
-            f"💳 <b>6 месяцев</b> — 90$\n   <i>(Выгода 30$)</i>\n\n"
-            f"💳 <b>12 месяцев</b> — 200$\n   <i>(Максимальная выгода 40$)</i>\n"
-            f"━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"💳 Хотите оплатить картой в рублях?\n"
-            f"Напишите администратору: "
-            f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
-        )
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💳 1 месяц — 20$", callback_data="tariff_1m")],
-            [InlineKeyboardButton(text="💳 6 месяцев — 90$", callback_data="tariff_6m")],
-            [InlineKeyboardButton(text="💳 12 месяцев — 200$", callback_data="tariff_12m")]
-        ])
-        await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard, disable_web_page_preview=True)
-        await callback.answer()
-    
-    @dp.callback_query(F.data.startswith("tariff_"))
-    async def select_tariff(callback):
-        plan = callback.data.replace("tariff_", "")
-        text = (
-            f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n"
-            f"💰 Стоимость: {PRICES[plan]}$\n\n"
-            f"Выберите удобный способ оплаты:"
-        )
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📋 Получить адрес для перевода", callback_data=f"pay_direct_{plan}")],
-            [InlineKeyboardButton(text="🌐 Перейти к оплате на сайте", callback_data=f"pay_invoice_{plan}")],
-            [InlineKeyboardButton(text=" Назад", callback_data="show_tariffs")]
-        ])
-        await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard)
-        await callback.answer()
-    
-    @dp.callback_query(F.data.startswith("pay_direct_"))
-    async def pay_direct(callback):
-        plan = callback.data.replace("pay_direct_", "")
-        user_id = callback.from_user.id
-        
-        await callback.message.edit_text("⏳ <b>Создаю адрес для перевода...</b>\n\nПодождите несколько секунд.", parse_mode='HTML')
-        await callback.answer()
-        
-        result = create_payment_nowpayments(user_id, plan)
-        
-        if "error" in result:
-            await callback.message.edit_text(f"❌ <b>Ошибка:</b> {result['error']}", parse_mode='HTML')
-            return
-        
-        text = (
-            f"💳 <b>Оплата USDT (TRC-20)</b>\n\n"
-            f"Тариф: {NAMES[plan]}\n"
-            f"Сумма к оплате: <b>{result['pay_amount']} USDT</b>\n\n"
-            f"📍 <b>Адрес для перевода:</b>\n"
-            f"<code>{result['pay_address']}</code>\n\n"
-            f"⚠️ <b>Важно:</b>\n"
-            f"• Отправляйте ТОЧНУЮ сумму: {result['pay_amount']} USDT\n"
-            f"• Используйте сеть TRC-20 (TRON)\n"
-            f"• Подписка активируется автоматически после подтверждения\n\n"
-            f"✅ Нажмите на адрес выше, чтобы скопировать его."
-        )
-        
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔙 Назад к тарифам", callback_data="show_tariffs")]
-        ])
-        await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard, disable_web_page_preview=True)
-    
-    @dp.callback_query(F.data.startswith("pay_invoice_"))
-    async def pay_invoice(callback):
-        plan = callback.data.replace("pay_invoice_", "")
-        user_id = callback.from_user.id
-        
-        await callback.message.edit_text("⏳ <b>Создаю ссылку для оплаты...</b>\n\nПодождите несколько секунд.", parse_mode='HTML')
-        await callback.answer()
-        
-        result = create_invoice_nowpayments(user_id, plan)
-        
-        if "error" in result:
-            await callback.message.edit_text(f"❌ <b>Ошибка:</b> {result['error']}", parse_mode='HTML')
-            return
-        
-        text = (
-            f"🌐 <b>Оплата через NOWPayments</b>\n\n"
-            f"Тариф: {NAMES[plan]}\n"
-            f"Сумма: {PRICES[plan]}$\n\n"
-            f"Нажмите кнопку ниже для перехода к защищённой странице оплаты.\n\n"
-            f"Там вы сможете оплатить криптовалютой:\n"
-            f"• ₿ USDT, BTC, TON и другие\n\n"
-            f"Подписка активируется автоматически после оплаты! ✅\n\n"
-            f"💳 <b>Хотите оплатить картой в рублях?</b>\n"
-            f"Напишите администратору: "
-            f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
-        )
-        
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=" Перейти к оплате", url=result['invoice_url'])],
-            [InlineKeyboardButton(text=" Назад", callback_data="show_tariffs")]
-        ])
-        await callback.message.edit_text(text, parse_mode='HTML', reply_markup=keyboard, disable_web_page_preview=True)
-    
-    # Webhook для NOWPayments
-    app = web.Application()
-    
-    async def webhook_handler(request):
-        try:
-            data = await request.json()
-            payment_status = data.get("payment_status")
-            order_id = data.get("order_id")
-            
-            print(f"📩 Webhook от NOWPayments: status={payment_status}, order={order_id}")
-            
-            if payment_status in ["finished", "confirmed"]:
-                parts = order_id.split("_")
-                if len(parts) >= 4 and parts[0] == "user" and parts[2] == "plan":
-                    user_id = int(parts[1])
-                    plan = parts[3]
-                    days = DAYS.get(plan, 30)
-                    
-                    new_end = add_subscription(user_id, days)
-                    print(f"✅ Подписка выдана: user={user_id}, plan={plan}, days={days}")
-                    
-                    try:
-                        await bot.send_message(
-                            user_id,
-                            f"✅ <b>Оплата подтверждена!</b>\n\n"
-                            f"Вам активирована подписка на <b>{NAMES.get(plan, plan)}</b> ({days} дней).\n"
-                            f"📅 Действует до: {new_end.strftime('%d.%m.%Y')}\n\n"
-                            f"Спасибо за покупку! 🚀",
-                            parse_mode='HTML'
-                        )
-                    except Exception as e:
-                        print(f" Ошибка уведомления пользователя {user_id}: {e}")
-            
-            return web.Response(text="ok")
-        except Exception as e:
-            print(f"❌ Ошибка обработки webhook: {e}")
-            return web.Response(text="error", status=500)
-    
-    app.router.add_post("/webhook", webhook_handler)
-    
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", 8080)
-    await site.start()
-    print(" Webhook сервер запущен на порту 8080")
-    
-    await dp.start_polling(bot)
-
-# ================= ЗАПУСК =================
 if __name__ == "__main__":
-    init_db()
-    
-    # Запускаем aiogram бота в отдельном потоке
-    def run_aiogram():
-        asyncio.run(start_aiogram_bot())
-    
-    threading.Thread(target=run_aiogram, daemon=True).start()
-    time.sleep(2)  # Даём aiogram запуститься
-    
-    # Запускаем основной сканер
     run_bot()
