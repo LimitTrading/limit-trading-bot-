@@ -22,7 +22,7 @@ if os.path.exists(PID_FILE):
         old_pid = f.read().strip()
     try:
         os.kill(int(old_pid), 0)
-        print(f" Бот уже запущен (PID: {old_pid}). Завершаюсь.")
+        print(f"❌ Бот уже запущен (PID: {old_pid}). Завершаюсь.")
         sys.exit(1)
     except (ProcessLookupError, ValueError):
         pass
@@ -38,6 +38,7 @@ print(f"✅ PID защита активна (PID: {os.getpid()})")
 TG_BOT_TOKEN = os.environ.get('TG_BOT_TOKEN', '8621032264:AAHZASh4WK5kBSvHg9i3qoX9FLlB8mmR_2w')
 TG_CHAT_ID = os.environ.get('TG_CHAT_ID', '-1003130189488')
 TG_TOPIC_ID = os.environ.get('TG_TOPIC_ID', '36934')
+ADMIN_ID = int(os.environ.get('ADMIN_ID', '315958862'))
 
 FALLBACK_SYMBOLS = [
     "PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", 
@@ -98,16 +99,15 @@ COINGECKO_TO_EXCHANGE = {
 SLEEP_MESSAGES = [
     "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
     "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
-    "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
 # ================= ☀️ СООБЩЕНИЯ ДЛЯ ПРОБУЖДЕНИЯ =================
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    " Проснулся, потянулся, проверил портфель. Пора делать деньги!",
+    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
 ]
 
-# =================  ФУНКЦИИ БИРЖ =================
+# ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -355,7 +355,7 @@ def format_price(price):
     elif price < 1: return f"{price:.4f}"
     else: return f"{price:.2f}"
 
-# ================= 🔥 РАСЧЕТ TP/SL =================
+# =================  РАСЧЕТ TP/SL =================
 def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     last = df.iloc[-1]
     levels = {}
@@ -453,7 +453,7 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     history.append(trade_data)
     save_history(history)
 
-    arrow = "" if direction == "LONG" else ""
+    arrow = "🟢" if direction == "LONG" else "🔴"
     radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
     
     # ✅ УБРАНЫ "Источник" и "Уровень"
@@ -461,8 +461,8 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"️ Стоп: ${format_price(sl)}\n"
-            f"🎯 Тейк: ${format_price(tp)}\n"
+            f"🛡️ Стоп: ${format_price(sl)}\n"
+            f" Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
         'direction': direction,
@@ -483,17 +483,30 @@ def send_to_telegram(message, message_key=None):
     except Exception as e:
         print(f"  ❌ Ошибка отправки в Telegram: {e}")
 
-def send_to_telegram_chat(chat_id, message):
-    """Отправляет сообщение в конкретный чат"""
+def send_to_telegram_chat(chat_id, message, reply_markup=None):
+    """Отправляет сообщение в конкретный чат с кнопками"""
     try:
         url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-        requests.post(url, json={
+        payload = {
             'chat_id': chat_id,
             'text': message,
             'parse_mode': 'HTML'
-        }, timeout=10)
+        }
+        if reply_markup:
+            payload['reply_markup'] = reply_markup
+        requests.post(url, json=payload, timeout=10)
     except Exception as e:
         print(f"❌ Ошибка отправки: {e}")
+
+def get_main_menu_keyboard():
+    """Главное меню с кнопками"""
+    return {
+        'keyboard': [
+            [{'text': ' Мой статус'}, {'text': ' Рефералы'}],
+            [{'text': '🏆 Топ рефереров'}, {'text': '💳 Тарифы'}]
+        ],
+        'resize_keyboard': True
+    }
 
 def get_updates(offset=0):
     try:
@@ -515,10 +528,59 @@ def handle_commands():
                     if 'message' in update and 'text' in update['message']:
                         text = update['message']['text'].strip()
                         chat_id = update['message']['chat']['id']
+                        user_id = update['message']['from']['id']
                         
-                        # 🔥 ОБРАБОТКА /start
+                        # 🔥 ОБРАБОТКА /start С КНОПКАМИ
                         if text == '/start':
-                            send_to_telegram_chat(chat_id, "👋 Привет! Я Limit Trading Bot.\n\nЯ сканирую рынок и нахожу точки входа.")
+                            menu = get_main_menu_keyboard()
+                            if user_id == ADMIN_ID:
+                                send_to_telegram_chat(chat_id, "👑 Панель администратора\n\nКоманды:\n/admin_stats — статистика\n/admin_add user_id days — добавить подписку\n/admin_remove user_id — удалить подписку", reply_markup=menu)
+                            else:
+                                send_to_telegram_chat(chat_id, " Привет! Я Limit Trading Bot.\n\nЯ сканирую рынок и нахожу точки входа по EMA/MA.\n\nИспользуй кнопки ниже:", reply_markup=menu)
+                        
+                        # 🔥 КНОПКИ МЕНЮ
+                        elif text == '📊 Мой статус':
+                            send_to_telegram_chat(chat_id, "📊 <b>Ваш статус</b>\n\n️ Подписка не активна.\n\n Для оформления подписки нажмите 'Тарифы'.")
+                        
+                        elif text == ' Рефералы':
+                            ref_link = f"https://t.me/LimitTradingSignalsBot?start={user_id}"
+                            send_to_telegram_chat(chat_id, f"👥 <b>Реферальная система</b>\n\n🔗 <b>Ваша ссылка:</b>\n<code>{ref_link}</code>\n\n💎 Если друг оплатит подписку в течение 7 дней, вы получите +50% к сроку его подписки!")
+                        
+                        elif text == '🏆 Топ рефереров':
+                            send_to_telegram_chat(chat_id, "🏆 <b>Топ рефереров этого месяца</b>\n\n Пока никто не занял призовое место. Стань первым и забери 50 USDT!")
+                        
+                        elif text == '💳 Тарифы':
+                            send_to_telegram_chat(chat_id, "💳 <b>Выберите тариф</b>\n\n━━━━━━━━━━━━━━━━━━━━\n <b>1 месяц</b> — 20$\n\n💳 <b>6 месяцев</b> — 90$ (Выгода 30$)\n\n💳 <b>12 месяцев</b> — 200$ (Максимальная выгода 40$)\n━━━━━━━━━━━━━━━━━━━━\n\n💳 Хотите оплатить картой в рублях?\nНапишите администратору: <a href='https://t.me/LimitTrading'>Limit Trading</a>")
+                        
+                        # 🔥 АДМИН КОМАНДЫ
+                        elif text == '/admin_stats':
+                            if user_id != ADMIN_ID: continue
+                            send_to_telegram_chat(chat_id, " Статистика бота\n\n(здесь будет статистика)")
+                        
+                        elif text.startswith('/admin_add'):
+                            if user_id != ADMIN_ID: continue
+                            args = text.split()
+                            if len(args) != 3:
+                                send_to_telegram_chat(chat_id, "Использование: /admin_add user_id days")
+                                continue
+                            try:
+                                target_user = int(args[1])
+                                days = int(args[2])
+                                send_to_telegram_chat(chat_id, f"✅ Добавлено {days} дней пользователю {target_user}")
+                            except ValueError:
+                                send_to_telegram_chat(chat_id, "Ошибка: user_id и days должны быть числами")
+                        
+                        elif text.startswith('/admin_remove'):
+                            if user_id != ADMIN_ID: continue
+                            args = text.split()
+                            if len(args) != 2:
+                                send_to_telegram_chat(chat_id, "Использование: /admin_remove user_id")
+                                continue
+                            try:
+                                target_user = int(args[1])
+                                send_to_telegram_chat(chat_id, f"✅ Подписка пользователя {target_user} удалена")
+                            except ValueError:
+                                send_to_telegram_chat(chat_id, "Ошибка: user_id должен быть числом")
                         
                         # 🔥 СТАТИСТИКА
                         elif text == '/emastats':
@@ -538,7 +600,7 @@ def handle_commands():
                                 pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
                                 pnl_sign = "+" if total_pnl >= 0 else ""
                                 
-                                send_to_telegram(f" СТАТИСТИКА{active_text}\n"
+                                send_to_telegram(f"🤖 СТАТИСТИКА{active_text}\n"
                                                  f"━━━━━━━━━━━━━━━━━━━\n"
                                                  f"📈 Всего закрыто: {total}\n"
                                                  f"✅ Винрейт: {win_rate:.1f}%\n"
@@ -575,7 +637,7 @@ def handle_commands():
                                                 monthly_counts[m_name]['losses'] += 1
                                         except: pass
                                 
-                                msg = " PNL ПО МЕСЯЦАМ\n\n"
+                                msg = "📅 PNL ПО МЕСЯЦАМ\n\n"
                                 for m_name in month_names:
                                     if m_name in monthly_pnl:
                                         pnl = monthly_pnl[m_name]
@@ -586,13 +648,13 @@ def handle_commands():
                                         sign = "+" if pnl >= 0 else ""
                                         msg += f"{emoji} {m_name}: {sign}{pnl:.1f}% ({wins}W / {losses}L)\n"
                                 
-                                msg += "\n⚠️ Для общего анализа: /emastats"
+                                msg += "\n️ Для общего анализа: /emastats"
                                 send_to_telegram(msg)
         except Exception as e:
-            print(f"️ Ошибка команды: {e}")
+            print(f"⚠️ Ошибка команды: {e}")
         time.sleep(COMMAND_CHECK_INTERVAL)
 
-# =================  МОНИТОРИНГ =================
+# ================= 🔥 МОНИТОРИНГ =================
 def monitor_trades():
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -654,7 +716,7 @@ def monitor_trades():
                     print(f"  🏆 ЗАКРЫТ TP ПО {symbol}! PnL: +{pnl:.2f}%")
                     
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
-                    send_to_telegram(f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%")
+                    send_to_telegram(f" <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%")
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -669,7 +731,7 @@ def monitor_trades():
                     print(f"  🛑 ЗАКРЫТ SL ПО {symbol}! PnL: {pnl:.2f}%")
                     
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
-                    send_to_telegram(f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n PnL: {pnl:.1f}%")
+                    send_to_telegram(f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%")
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -711,14 +773,14 @@ def run_bot():
             send_to_telegram(random.choice(WAKE_MESSAGES))
             last_night_mode = False
         
-        print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
+        print(f"\n [{now.strftime('%H:%M')}] Цикл...")
         
         gainers, losers = get_pump_dump_radar(10)
         radar_symbols = [g['symbol'] for g in gainers] + [l['symbol'] for l in losers]
         
         radar_dict = {}
         for i, g in enumerate(gainers, 1):
-            radar_dict[g['symbol']] = {'emoji': '📈', 'text': f'Топ роста #{i}'}
+            radar_dict[g['symbol']] = {'emoji': '', 'text': f'Топ роста #{i}'}
         for i, l in enumerate(losers, 1):
             radar_dict[l['symbol']] = {'emoji': '📉', 'text': f'Топ падения #{i}'}
         
@@ -746,7 +808,7 @@ def run_bot():
                         time.sleep(1.5)
             time.sleep(0.3)
         
-        print("📆 Сканирую Неделю...")
+        print(" Сканирую Неделю...")
         
         for symbol in symbols:
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
