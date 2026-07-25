@@ -1,193 +1,203 @@
-import asyncpg
-from config import DATABASE_URL
+import psycopg2
 from datetime import datetime, timedelta
+from config import DATABASE_URL
 
-pool = None
+def get_db_connection():
+    """Получить соединение с базой данных"""
+    return psycopg2.connect(DATABASE_URL)
 
-async def init_db():
-    global pool
-    pool = await asyncpg.create_pool(DATABASE_URL)
+def init_db():
+    """Инициализация таблиц БД"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
     
-    async with pool.acquire() as conn:
-        await conn.execute('''
-            CREATE TABLE IF NOT EXISTS users (
-                user_id BIGINT PRIMARY KEY,
-                username TEXT,
-                referral_code TEXT UNIQUE,
-                referred_by BIGINT,
-                trial_used BOOLEAN DEFAULT FALSE,
-                trial_start TIMESTAMP,
-                subscription_end TIMESTAMP,
-                created_at TIMESTAMP DEFAULT NOW()
-            )
-        ''')
-        await conn.execute('''
-            CREATE TABLE IF NOT EXISTS signals_log (
-                id SERIAL PRIMARY KEY,
-                user_id BIGINT,
-                signal_date DATE,
-                signal_time TIMESTAMP DEFAULT NOW()
-            )
-        ''')
-        await conn.execute('''
-            CREATE TABLE IF NOT EXISTS active_trades (
-                id SERIAL PRIMARY KEY,
-                user_id BIGINT,
-                symbol TEXT,
-                direction TEXT,
-                entry DECIMAL,
-                sl DECIMAL,
-                tp DECIMAL,
-                status TEXT DEFAULT 'active',
-                result TEXT,
-                pnl_percent DECIMAL,
-                closed_at TIMESTAMP,
-                created_at TIMESTAMP DEFAULT NOW()
-            )
-        ''')
-        await conn.execute('''
-            CREATE TABLE IF NOT EXISTS payments (
-                id SERIAL PRIMARY KEY,
-                user_id BIGINT,
-                plan TEXT,
-                amount DECIMAL,
-                status TEXT DEFAULT 'pending',
-                paid_at TIMESTAMP
-            )
-        ''')
-        await conn.execute('''
-            CREATE TABLE IF NOT EXISTS referrals (
-                id SERIAL PRIMARY KEY,
-                referrer_id BIGINT,
-                referred_id BIGINT,
-                registered_at TIMESTAMP DEFAULT NOW(),
-                paid BOOLEAN DEFAULT FALSE,
-                paid_at TIMESTAMP,
-                reward_given BOOLEAN DEFAULT FALSE
-            )
-        ''')
+    # Таблица пользователей
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            user_id BIGINT PRIMARY KEY,
+            username TEXT,
+            referred_by BIGINT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    # Таблица подписок
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            user_id BIGINT PRIMARY KEY,
+            end_date TIMESTAMP NOT NULL,
+            is_trial BOOLEAN DEFAULT FALSE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    # Таблица логов сигналов
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS signals_log (
+            id SERIAL PRIMARY KEY,
+            user_id BIGINT,
+            symbol TEXT,
+            direction TEXT,
+            timeframe TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    conn.commit()
+    conn.close()
     print("✅ База данных инициализирована")
 
-async def get_or_create_user(user_id: int, username: str = None, referred_by: int = None):
-    async with pool.acquire() as conn:
-        user = await conn.fetchrow('SELECT * FROM users WHERE user_id = $1', user_id)
-        if not user:
-            import random, string
-            referral_code = 'EMA_' + ''.join(random.choices(string.ascii_uppercase + string.digits, k=4))
-            await conn.execute('''
-                INSERT INTO users (user_id, username, referral_code, referred_by)
-                VALUES ($1, $2, $3, $4)
-            ''', user_id, username, referral_code, referred_by)
-            user = await conn.fetchrow('SELECT * FROM users WHERE user_id = $1', user_id)
-        return dict(user)
+def get_or_create_user(user_id, username=None, referred_by=None):
+    """Создать или получить пользователя"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO users (user_id, username, referred_by) 
+        VALUES (%s, %s, %s)
+        ON CONFLICT (user_id) DO NOTHING
+    ''', (user_id, username, referred_by))
+    conn.commit()
+    conn.close()
 
-async def check_subscription(user_id: int) -> dict:
-    async with pool.acquire() as conn:
-        user = await conn.fetchrow('SELECT * FROM users WHERE user_id = $1', user_id)
-        if not user: return {'status': 'not_found'}
-        
-        now = datetime.now()
-        if user['subscription_end'] and user['subscription_end'] > now:
-            return {'status': 'premium', 'end_date': user['subscription_end'], 'days_left': (user['subscription_end'] - now).days}
-        
-        if user['trial_used'] and user['trial_start']:
-            trial_end = user['trial_start'] + timedelta(days=3)
-            if trial_end > now:
-                today = now.date()
-                signals_today = await conn.fetchval('SELECT COUNT(*) FROM signals_log WHERE user_id = $1 AND signal_date = $2', user_id, today)
-                return {'status': 'trial', 'end_date': trial_end, 'hours_left': int((trial_end - now).total_seconds() / 3600), 'signals_today': signals_today, 'signals_limit': 3}
-            else:
-                return {'status': 'trial_expired'}
-        
-        if not user['trial_used']:
-            return {'status': 'trial_available'}
+def check_subscription(user_id):
+    """Проверить статус подписки пользователя"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT end_date, is_trial FROM subscriptions WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    
+    if not row:
+        return {'status': 'none'}
+    
+    end_date, is_trial = row
+    now = datetime.now()
+    
+    if end_date < now:
         return {'status': 'expired'}
+    
+    days_left = (end_date - now).days
+    hours_left = (end_date - now).total_seconds() / 3600
+    status = 'trial' if is_trial else 'premium'
+    
+    return {
+        'status': status,
+        'end_date': end_date,
+        'days_left': days_left,
+        'hours_left': hours_left
+    }
 
-async def activate_trial(user_id: int):
-    async with pool.acquire() as conn:
-        await conn.execute('UPDATE users SET trial_used = TRUE, trial_start = NOW() WHERE user_id = $1', user_id)
+def activate_trial(user_id):
+    """Активировать триал на 3 дня"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    end_date = datetime.now() + timedelta(days=3)
+    cursor.execute('''
+        INSERT INTO subscriptions (user_id, end_date, is_trial) 
+        VALUES (%s, %s, TRUE)
+        ON CONFLICT (user_id) DO UPDATE SET end_date = %s, is_trial = TRUE
+    ''', (user_id, end_date, end_date))
+    conn.commit()
+    conn.close()
 
-async def log_signal(user_id: int):
-    async with pool.acquire() as conn:
-        await conn.execute('INSERT INTO signals_log (user_id, signal_date) VALUES ($1, CURRENT_DATE)', user_id)
+def add_subscription(user_id, days):
+    """Добавить подписку на указанное количество дней"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    end_date = datetime.now() + timedelta(days=days)
+    cursor.execute('''
+        INSERT INTO subscriptions (user_id, end_date, is_trial) 
+        VALUES (%s, %s, FALSE)
+        ON CONFLICT (user_id) DO UPDATE SET end_date = %s, is_trial = FALSE
+    ''', (user_id, end_date, end_date))
+    conn.commit()
+    conn.close()
+    return end_date
 
-async def get_signals_today(user_id: int) -> int:
-    async with pool.acquire() as conn:
-        count = await conn.fetchval('SELECT COUNT(*) FROM signals_log WHERE user_id = $1 AND signal_date = CURRENT_DATE', user_id)
-        return count or 0
+def remove_subscription(user_id):
+    """Полностью удалить подписку пользователя"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM subscriptions WHERE user_id = %s', (user_id,))
+    conn.commit()
+    conn.close()
 
-async def get_all_active_users() -> list:
-    async with pool.acquire() as conn:
-        now = datetime.now()
-        today = now.date()
-        premium_users = await conn.fetch('SELECT user_id FROM users WHERE subscription_end > $1', now)
-        trial_users = await conn.fetch('''
-            SELECT u.user_id FROM users u
-            LEFT JOIN signals_log s ON u.user_id = s.user_id AND s.signal_date = $2
-            WHERE u.trial_used = TRUE AND u.trial_start + INTERVAL '3 days' > $1
-            GROUP BY u.user_id HAVING COUNT(s.id) < 3
-        ''', now, today)
-        return list(set([row['user_id'] for row in premium_users] + [row['user_id'] for row in trial_users]))
+def get_all_subscribers():
+    """Получить список всех активных подписчиков"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT user_id FROM subscriptions WHERE end_date > NOW()')
+    users = [row[0] for row in cursor.fetchall()]
+    conn.close()
+    return users
 
-async def save_trade(user_id: int, symbol: str, direction: str, entry: float, sl: float, tp: float):
-    async with pool.acquire() as conn:
-        await conn.execute('''
-            INSERT INTO active_trades (user_id, symbol, direction, entry, sl, tp, status)
-            VALUES ($1, $2, $3, $4, $5, $6, 'active')
-        ''', user_id, symbol, direction, entry, sl, tp)
+def get_signals_today(user_id):
+    """Получить количество сигналов, отправленных пользователю сегодня"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    today = datetime.now().date()
+    cursor.execute('''
+        SELECT COUNT(*) FROM signals_log 
+        WHERE user_id = %s AND DATE(created_at) = %s
+    ''', (user_id, today))
+    count = cursor.fetchone()[0]
+    conn.close()
+    return count
 
-async def get_active_trades():
-    async with pool.acquire() as conn:
-        rows = await conn.fetch('SELECT * FROM active_trades WHERE status = \'active\'')
-        return [dict(row) for row in rows]
+def log_signal(user_id, symbol, direction, timeframe):
+    """Записать отправленный сигнал в лог"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT INTO signals_log (user_id, symbol, direction, timeframe) 
+        VALUES (%s, %s, %s, %s)
+    ''', (user_id, symbol, direction, timeframe))
+    conn.commit()
+    conn.close()
 
-async def close_trade(trade_id: int, status: str, result: str, pnl: float):
-    async with pool.acquire() as conn:
-        await conn.execute('''
-            UPDATE active_trades SET status = $1, result = $2, pnl_percent = $3, closed_at = NOW() WHERE id = $4
-        ''', status, result, pnl, trade_id)
+def get_all_users():
+    """Получить список всех пользователей"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT user_id FROM users')
+    users = [row[0] for row in cursor.fetchall()]
+    conn.close()
+    return users
 
-# === АДМИНСКИЕ И РЕФЕРАЛЬНЫЕ ФУНКЦИИ ===
+def get_top_referrers(limit=5):
+    """Получить топ рефереров"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT u.referred_by, COUNT(*) as count
+        FROM users u
+        WHERE u.referred_by IS NOT NULL
+        GROUP BY u.referred_by
+        ORDER BY count DESC
+        LIMIT %s
+    ''', (limit,))
+    result = cursor.fetchall()
+    conn.close()
+    return [{'user_id': row[0], 'count': row[1]} for row in result]
 
-async def get_bot_stats():
-    async with pool.acquire() as conn:
-        now = datetime.now()
-        total = await conn.fetchval('SELECT COUNT(*) FROM users')
-        premium = await conn.fetchval('SELECT COUNT(*) FROM users WHERE subscription_end > $1', now)
-        trial = await conn.fetchval('SELECT COUNT(*) FROM users WHERE trial_used = TRUE AND trial_start + INTERVAL \'3 days\' > $1', now)
-        return {'total': total, 'premium': premium, 'trial': trial}
-
-async def add_subscription_manual(user_id: int, days: int):
-    async with pool.acquire() as conn:
-        user = await conn.fetchrow('SELECT subscription_end FROM users WHERE user_id = $1', user_id)
-        now = datetime.now()
-        if user and user['subscription_end'] and user['subscription_end'] > now:
-            new_end = user['subscription_end'] + timedelta(days=days)
-        else:
-            new_end = now + timedelta(days=days)
-        await conn.execute('UPDATE users SET subscription_end = $1, trial_used = TRUE WHERE user_id = $2', new_end, user_id)
-        return new_end
-
-async def get_all_users_for_broadcast():
-    async with pool.acquire() as conn:
-        rows = await conn.fetch('SELECT user_id FROM users')
-        return [row['user_id'] for row in rows]
-
-async def get_top_referrers(limit: int = 5):
-    """Получить Топ рефереров текущего месяца (только оплативших)"""
-    async with pool.acquire() as conn:
-        current_month = datetime.now().strftime("%Y-%m")
-        rows = await conn.fetch('''
-            SELECT u.username, u.user_id, COUNT(r.id) as count
-            FROM users u
-            JOIN referrals r ON u.user_id = r.referrer_id
-            WHERE r.paid = TRUE AND TO_CHAR(r.paid_at, 'YYYY-MM') = $1
-            GROUP BY u.user_id, u.username
-            ORDER BY count DESC
-            LIMIT $2
-        ''', current_month, limit)
-        return [dict(row) for row in rows]
-
-async def close_db():
-    global pool
-    if pool: await pool.close()
+def get_bot_stats():
+    """Получить статистику бота"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    cursor.execute('SELECT COUNT(*) FROM users')
+    total = cursor.fetchone()[0]
+    
+    cursor.execute("SELECT COUNT(*) FROM subscriptions WHERE is_trial = TRUE AND end_date > NOW()")
+    trial = cursor.fetchone()[0]
+    
+    cursor.execute("SELECT COUNT(*) FROM subscriptions WHERE is_trial = FALSE AND end_date > NOW()")
+    premium = cursor.fetchone()[0]
+    
+    conn.close()
+    
+    return {
+        'total': total,
+        'trial': trial,
+        'premium': premium
+    }
