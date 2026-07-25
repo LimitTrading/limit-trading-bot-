@@ -22,7 +22,7 @@ if os.path.exists(PID_FILE):
         old_pid = f.read().strip()
     try:
         os.kill(int(old_pid), 0)
-        print(f"❌ Бот уже запущен (PID: {old_pid}). Завершаюсь.")
+        print(f" Бот уже запущен (PID: {old_pid}). Завершаюсь.")
         sys.exit(1)
     except (ProcessLookupError, ValueError):
         pass
@@ -96,23 +96,18 @@ COINGECKO_TO_EXCHANGE = {
 
 # ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
-    "😴 Всё, заебался я этот рынок сканировать. Иду спать, а то сейчас начну лонговать на хаях.",
-    "🛑 Рынок сосет. До утра, бандиты.",
-    "💤 Бот устал. Иду перезагружать мозги, а то эта херня с курсом мне сны портит.",
-    "🛌 Всё, нахер этот трейдинг. Иду спать, чтоб не видеть эти красные свечи.",
-    "🥱 Устал как собака. До утра, а то график совсем в жопу пошел.",
+    "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
+    "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
+    "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
 # ================= ☀️ СООБЩЕНИЯ ДЛЯ ПРОБУЖДЕНИЯ =================
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги, а не херню.",
-    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
-    "💪 Выспался как младенец. Готов находить точки входа, пока вы пьете свой кофе.",
-    "🔥 Бот на связи! Кто тут хочет заработать, а не просто смотреть на графики?",
+    " Проснулся, потянулся, проверил портфель. Пора делать деньги!",
 ]
 
-# ================= 🔥 ФУНКЦИИ БИРЖ (ГРАФИКИ) =================
+# =================  ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -191,7 +186,6 @@ def get_top_movers(count=25):
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
-            print("  🔍 Radar: MEXC СПОТ...")
             url = "https://api.mexc.com/api/v3/ticker/24hr"
             data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
             if isinstance(data, list):
@@ -203,16 +197,12 @@ def get_pump_dump_radar(count=10):
                     vol = float(item.get('quoteVolume', 0))
                     if vol > 500_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
-                if coins:
-                    print(f"  ✅ MEXC Spot: {len(coins)} монет")
-                    return coins
-        except Exception as e: 
-            print(f"  ❌ MEXC Spot ошибка: {type(e).__name__}: {e}")
+                if coins: return coins
+        except: pass
         return None
 
     def try_gate_spot():
         try:
-            print("  🔍 Radar: Gate.io СПОТ...")
             url = "https://api.gateio.ws/api/v4/spot/tickers"
             data = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT).json()
             if isinstance(data, list):
@@ -221,30 +211,22 @@ def get_pump_dump_radar(count=10):
                     pair = item.get('currency_pair', '')
                     if pair.endswith('_USDT'): 
                         sym = pair.replace('_USDT', '')
-                    else: 
-                        continue
+                    else: continue
                     change = float(item.get('change_percentage', 0))
                     vol = float(item.get('quote_volume', 0))
                     if vol > 500_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
-                if coins:
-                    print(f"  ✅ Gate.io Spot: {len(coins)} монет")
-                    return coins
-        except Exception as e: 
-            print(f"   Gate.io Spot ошибка: {type(e).__name__}: {e}")
+                if coins: return coins
+        except: pass
         return None
 
     def try_coingecko():
         try:
-            print("  🔍 Radar: CoinGecko...")
             url_gainers = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=percent_change_24h_desc&per_page=20&page=1&sparkline=false"
             resp_g = requests.get(url_gainers, headers=HEADERS, timeout=REQUEST_TIMEOUT)
-            if resp_g.status_code == 429:
-                print("  ⚠️ CoinGecko: лимит запросов (429). Пропускаю.")
-                return None
+            if resp_g.status_code == 429: return None
             resp_g.raise_for_status()
             data_g = resp_g.json()
-            print("  ⏳ CoinGecko: пауза 6 сек...")
             time.sleep(6)
             url_losers = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=percent_change_24h_asc&per_page=20&page=1&sparkline=false"
             resp_l = requests.get(url_losers, headers=HEADERS, timeout=REQUEST_TIMEOUT)
@@ -269,20 +251,15 @@ def get_pump_dump_radar(count=10):
                 if c['symbol'] not in seen:
                     seen.add(c['symbol'])
                     unique_coins.append(c)
-            if unique_coins:
-                print(f"  ✅ CoinGecko: {len(unique_coins)} монет")
-                return unique_coins
-        except Exception as e: 
-            print(f"  ❌ CoinGecko ошибка: {type(e).__name__}: {e}")
+            if unique_coins: return unique_coins
+        except: pass
         return None
 
-    print("🔍 Radar: собираю данные со ВСЕХ источников...")
     mexc_coins = try_mexc_spot() or []
     gate_coins = try_gate_spot() or []
     cg_coins = try_coingecko() or []
     all_coins = mexc_coins + gate_coins + cg_coins
     if not all_coins:
-        print("⚠️ Radar: Все внешние API недоступны. Использую резервный список.")
         fallback_coins = [{'symbol': s, 'change': 0.0, 'volume': 1000000.0} for s in ["PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", "BOME", "MEME", "BRETT", "MOG", "TURBO", "NEIRO", "GOAT", "PNUT", "ACT"]]
         return fallback_coins[:count], fallback_coins[:count]
     seen = set()
@@ -291,11 +268,8 @@ def get_pump_dump_radar(count=10):
         if c['symbol'] not in seen:
             seen.add(c['symbol'])
             unique_coins.append(c)
-    print(f"✅ Radar: собрано {len(unique_coins)} уникальных монет")
     gainers = sorted([c for c in unique_coins if c['change'] > 0], key=lambda x: x['change'], reverse=True)[:count]
     losers = sorted([c for c in unique_coins if c['change'] < 0], key=lambda x: x['change'])[:count]
-    print(f"📈 Radar рост: {[g['symbol'] for g in gainers[:5]]}")
-    print(f"📉 Radar падение: {[l['symbol'] for l in losers[:5]]}")
     return gainers, losers
 
 # ================= ИНДИКАТОРЫ =================
@@ -351,7 +325,7 @@ def load_tg_blocks():
 def save_tg_blocks():
     try:
         with open(TG_BLOCK_FILE, 'w') as f: json.dump(TG_BLOCKS, f)
-    except Exception: pass
+    except: pass
 
 def is_message_blocked(message_key):
     if message_key in TG_BLOCKS:
@@ -427,7 +401,7 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     rr_ratio = reward / risk if risk > 0 else 0
     return sl, tp, rr_ratio
 
-# ================= ПОИСК СИГНАЛА =================
+# ================= ПОИСК СИГНАЛА (БЕЗ "Источник" и "Уровень") =================
 def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
     signal_key = f"{symbol}_{tf_api}"
@@ -479,15 +453,15 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     history.append(trade_data)
     save_history(history)
 
-    arrow = "🟢" if direction == "LONG" else "🔴"
+    arrow = "" if direction == "LONG" else ""
     radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
     
-    # ✅ ИЗМЕНЕНО ТОЛЬКО ЗДЕСЬ: убраны "Источник" и "Уровень"
+    # ✅ УБРАНЫ "Источник" и "Уровень"
     return {
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"🛡️ Стоп: ${format_price(sl)}\n"
+            f"️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
@@ -509,6 +483,18 @@ def send_to_telegram(message, message_key=None):
     except Exception as e:
         print(f"  ❌ Ошибка отправки в Telegram: {e}")
 
+def send_to_telegram_chat(chat_id, message):
+    """Отправляет сообщение в конкретный чат"""
+    try:
+        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
+        requests.post(url, json={
+            'chat_id': chat_id,
+            'text': message,
+            'parse_mode': 'HTML'
+        }, timeout=10)
+    except Exception as e:
+        print(f"❌ Ошибка отправки: {e}")
+
 def get_updates(offset=0):
     try:
         url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/getUpdates"
@@ -516,7 +502,7 @@ def get_updates(offset=0):
         return requests.get(url, params=params, timeout=5).json()
     except: return {'result': []}
 
-# ================= 🔥 КОМАНДЫ (/emastats + /pnlmonths) =================
+# ================= 🔥 КОМАНДЫ =================
 def handle_commands():
     print("📱 Обработчик команд запущен")
     offset = 0
@@ -528,8 +514,14 @@ def handle_commands():
                     offset = update['update_id'] + 1
                     if 'message' in update and 'text' in update['message']:
                         text = update['message']['text'].strip()
+                        chat_id = update['message']['chat']['id']
                         
-                        if text == '/emastats':
+                        # 🔥 ОБРАБОТКА /start
+                        if text == '/start':
+                            send_to_telegram_chat(chat_id, "👋 Привет! Я Limit Trading Bot.\n\nЯ сканирую рынок и нахожу точки входа.")
+                        
+                        # 🔥 СТАТИСТИКА
+                        elif text == '/emastats':
                             history = load_history()
                             closed = [t for t in history if t['status'] in ['hit_tp', 'hit_sl']]
                             active_count = len(ACTIVE_TRADES)
@@ -542,11 +534,11 @@ def handle_commands():
                                 total = len(closed)
                                 win_rate = (wins / total * 100) if total > 0 else 0
                                 total_pnl = sum(t.get('pnl_percent', 0) or 0 for t in closed)
-                                active_text = f"\n\n🔥 Активные сделки: {active_count}"
+                                active_text = f"\n\n Активные сделки: {active_count}"
                                 pnl_emoji = "🟢" if total_pnl >= 0 else "🔴"
                                 pnl_sign = "+" if total_pnl >= 0 else ""
                                 
-                                send_to_telegram(f"🤖 СТАТИСТИКА{active_text}\n"
+                                send_to_telegram(f" СТАТИСТИКА{active_text}\n"
                                                  f"━━━━━━━━━━━━━━━━━━━\n"
                                                  f"📈 Всего закрыто: {total}\n"
                                                  f"✅ Винрейт: {win_rate:.1f}%\n"
@@ -583,7 +575,7 @@ def handle_commands():
                                                 monthly_counts[m_name]['losses'] += 1
                                         except: pass
                                 
-                                msg = "📅 PNL ПО МЕСЯЦАМ\n\n"
+                                msg = " PNL ПО МЕСЯЦАМ\n\n"
                                 for m_name in month_names:
                                     if m_name in monthly_pnl:
                                         pnl = monthly_pnl[m_name]
@@ -597,14 +589,13 @@ def handle_commands():
                                 msg += "\n⚠️ Для общего анализа: /emastats"
                                 send_to_telegram(msg)
         except Exception as e:
-            print(f"⚠️ Ошибка команды: {e}")
+            print(f"️ Ошибка команды: {e}")
         time.sleep(COMMAND_CHECK_INTERVAL)
 
-# ================= 🔥 МОНИТОРИНГ =================
+# =================  МОНИТОРИНГ =================
 def monitor_trades():
     print("🔍 Мониторинг сделок запущен")
     while True:
-        updated = False
         for signal_key, trade in list(ACTIVE_TRADES.items()):
             try:
                 price = None
@@ -618,7 +609,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == 0 and data.get("data"): 
                             price = float(data["data"]["lastPrice"])
-                    except Exception: pass
+                    except: pass
                         
                 elif source == "Gate":
                     try:
@@ -627,7 +618,7 @@ def monitor_trades():
                         data = r.json()
                         if isinstance(data, list) and len(data) > 0: 
                             price = float(data[0].get('last', 0))
-                    except Exception: pass
+                    except: pass
                         
                 elif source == "OKX":
                     try:
@@ -636,7 +627,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == "0" and data.get("data"): 
                             price = float(data["data"][0]["last"])
-                    except Exception: pass
+                    except: pass
                 
                 if price is None or price == 0:
                     try:
@@ -645,7 +636,7 @@ def monitor_trades():
                         data = r.json()
                         if data.get("code") == "0" and data.get("data"): 
                             price = float(data["data"][0]["last"])
-                    except Exception: pass
+                    except: pass
                 
                 if price is None or price == 0: 
                     continue
@@ -672,14 +663,13 @@ def monitor_trades():
                             history[i] = trade
                             break
                     save_history(history)
-                    updated = True
                     
                 elif hit_sl:
                     pnl = -abs((trade['sl'] - trade['entry']) / trade['entry'] * 100) if trade['entry'] else 0
                     print(f"  🛑 ЗАКРЫТ SL ПО {symbol}! PnL: {pnl:.2f}%")
                     
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
-                    send_to_telegram(f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%")
+                    send_to_telegram(f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n PnL: {pnl:.1f}%")
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -688,10 +678,9 @@ def monitor_trades():
                             history[i] = trade
                             break
                     save_history(history)
-                    updated = True
                     
             except Exception as e:
-                print(f"  ❌ Критическая ошибка мониторинга {trade['symbol']}: {e}")
+                print(f"  ❌ Ошибка мониторинга {trade['symbol']}: {e}")
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
@@ -739,7 +728,7 @@ def run_bot():
         print(f"📊 Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
-        print("📅 Сканирую Месяц...")
+        print(" Сканирую Месяц...")
         
         for symbol in symbols:
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
