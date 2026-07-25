@@ -1,11 +1,9 @@
 import asyncio
 import logging
 import threading
-import time
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
-from datetime import datetime
 
 from config import (
     TG_BOT_TOKEN, ADMIN_ID,
@@ -69,13 +67,35 @@ async def cmd_start(message: Message):
     
     if sub_status['status'] == 'none':
         activate_trial(user_id)
-        text = "👋 <b>Добро пожаловать!</b>\n\nВам активирован триал на 3 дня."
+        text = (
+            f"👋 <b>Добро пожаловать в Limit Trading Bot!</b>\n\n"
+            f"Профессиональный инструмент для поиска точек входа по техническим индикаторам.\n\n"
+            f"✅ Вам активирован триал на 3 дня.\n\n"
+            f"💎 <b>Реферальная программа</b>\n"
+            f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
+            f"Используйте меню ниже для управления подпиской."
+        )
     elif sub_status['status'] == 'trial':
-        text = f"👋 С возвращением!\n⏳ До конца триала: {int(sub_status['hours_left'])} ч."
+        text = (
+            f" <b>С возвращением!</b>\n\n"
+            f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
+            f"💎 <b>Реферальная программа</b>\n"
+            f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
+            f"Используйте меню ниже для управления подпиской."
+        )
     elif sub_status['status'] == 'premium':
-        text = f"✅ Подписка активна!\n📆 Осталось дней: {sub_status['days_left']}"
+        text = (
+            f"✅ <b>Подписка активна!</b>\n\n"
+            f"📆 Осталось дней: {sub_status['days_left']}\n\n"
+            f"💎 <b>Реферальная программа</b>\n"
+            f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
+            f"Используйте меню ниже для управления подпиской."
+        )
     else:
-        text = "⚠️ Подписка истекла."
+        text = (
+            f"⚠️ <b>Подписка истекла.</b>\n\n"
+            f"Продлите доступ в разделе 'Тарифы'."
+        )
     
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
@@ -85,11 +105,11 @@ async def cmd_status(message: Message):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч."
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}"
+        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
-        text = "📊 <b>Ваш статус</b>\n\n️ Подписка не активна."
+        text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
         
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
@@ -97,14 +117,22 @@ async def cmd_status(message: Message):
 async def cmd_referral(message: Message):
     user_id = message.from_user.id
     ref_link = f"https://t.me/{bot.username}?start={user_id}"
-    text = f"👥 <b>Реферальная система</b>\n\n🔗 <b>Ваша ссылка:</b>\n<code>{ref_link}</code>"
+    text = (
+        f"👥 <b>Реферальная программа</b>\n\n"
+        f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
+        f"💰 <b>Бонусная система</b>\n"
+        f"При оплате подписки вашим рефералом вы получаете 50% от стоимости его тарифа.\n\n"
+        f"🏆 <b>Ежемесячный конкурс</b>\n"
+        f"Участник, который привел больше всего оплативших рефералов, получает 50$ на счет своей биржи.\n"
+        f"Конкурс активируется при достижении призового фонда."
+    )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
 @dp.message(F.text.in_({"🏆 Топ рефереров", "Топ рефереров"}))
 async def cmd_leaderboard(message: Message):
     top_users = get_top_referrers(5)
     if not top_users:
-        text = "🏆 <b>Топ рефереров</b>\n\n🚀 Пока пусто."
+        text = "🏆 <b>Топ рефереров</b>\n\n Пока пусто. Стань первым!"
     else:
         text = "🏆 <b>Топ рефереров</b>\n\n"
         medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
@@ -118,11 +146,12 @@ async def cmd_tariffs(message: Message):
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
-        f"💳 <b>6 месяцев</b> — 90$\n\n"
-        f"💳 <b>12 месяцев</b> — 200$\n"
+        f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
+        f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
-        f"💳 Оплата картой в рублях?\n"
-        f"Пишите: <a href='https://t.me/LimitTrading'>Limit Trading</a>"
+        f"💳 Хотите оплатить картой в рублях?\n"
+        f"Напишите администратору: "
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_tariff_buttons(), disable_web_page_preview=True)
 
@@ -138,11 +167,11 @@ async def cb_select_tariff(callback: CallbackQuery):
 @dp.callback_query(F.data == "back_to_tariffs")
 async def cb_back_to_tariffs(callback: CallbackQuery):
     text = (
-        f" <b>Выберите тариф</b>\n\n"
+        f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
-        f"💳 <b>6 месяцев</b> — 90$\n\n"
-        f"💳 <b>12 месяцев</b> — 200$\n"
+        f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
+        f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━"
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_tariff_buttons())
@@ -159,7 +188,7 @@ async def cb_pay_direct(callback: CallbackQuery):
     result = create_payment(user_id, plan)
     
     if "error" in result:
-        await callback.message.edit_text(f" Ошибка: {result['error']}", parse_mode='HTML')
+        await callback.message.edit_text(f"❌ Ошибка: {result['error']}", parse_mode='HTML')
         return
     
     text = (
@@ -168,7 +197,8 @@ async def cb_pay_direct(callback: CallbackQuery):
         f"Сумма: <b>{result['pay_amount']} USDT</b>\n\n"
         f"📍 <b>Адрес:</b>\n"
         f"<code>{result['pay_address']}</code>\n\n"
-        f"⚠️ Отправляйте ТОЧНУЮ сумму в сети TRC-20."
+        f"⚠️ Отправляйте ТОЧНУЮ сумму в сети TRC-20.\n"
+        f"Подписка активируется автоматически."
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_back_to_tariffs(), disable_web_page_preview=True)
 
@@ -187,10 +217,16 @@ async def cb_pay_invoice(callback: CallbackQuery):
         return
     
     text = (
-        f"🌐 <b>Оплата через NOWPayments</b>\n\n"
+        f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: {PRICES[plan]}$\n\n"
-        f"Нажмите кнопку ниже."
+        f"NOWPayments — официальный платёжный шлюз для криптовалют.\n"
+        f"✅ Мгновенное подтверждение\n"
+        f"✅ Поддержка всех популярных криптовалют\n"
+        f"✅ Полная безопасность транзакций\n\n"
+        f"💳 Хотите оплатить картой в рублях?\n"
+        f"Напишите администратору: "
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_url_buttons(result['invoice_url']), disable_web_page_preview=True)
 
@@ -200,7 +236,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
 async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
-    text = f"📊 <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
+    text = f" <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
@@ -238,7 +274,7 @@ async def main():
     init_db()
     logger.info("✅ База данных готова")
     
-    # Запуск сканера в фоне (в отдельном потоке, чтобы не блокировать бота)
+    # Запуск сканера в фоне (в отдельных потоках)
     scanner_thread = threading.Thread(target=lambda: scanner_loop(send_to_subscribers), daemon=True)
     scanner_thread.start()
     
