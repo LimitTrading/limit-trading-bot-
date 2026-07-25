@@ -48,7 +48,7 @@ COINGECKO_TO_EXCHANGE = {
 # ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
     "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
+    "🛑 Рынок сосет. До утра, бандиты.",
     "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
@@ -56,7 +56,7 @@ SLEEP_MESSAGES = [
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
     "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
-    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
+    " Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
 ]
 
 
@@ -411,15 +411,15 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     history.append(trade_data)
     save_history(history)
 
-    arrow = "" if direction == "LONG" else ""
+    arrow = "🟢" if direction == "LONG" else "🔴"
     radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
     
-    # ✅ УБРАНЫ "Источник" и "Уровень" — только суть!
+    # ✅ УБРАНЫ "Источник" и "Уровень"
     return {
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"️ Стоп: ${format_price(sl)}\n"
+            f"🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: {rr_ratio:.2f}"
         ),
@@ -429,10 +429,10 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
 
 
 # ================= МОНИТОРИНГ СДЕЛОК =================
-def monitor_trades_loop(send_to_subscribers_func):
+async def monitor_trades_loop(send_to_subscribers_func):
     """
     Цикл мониторинга сделок.
-    send_to_subscribers_func - функция для отправки сообщений подписчикам
+    send_to_subscribers_func - async функция для отправки сообщений подписчикам
     """
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -442,7 +442,6 @@ def monitor_trades_loop(send_to_subscribers_func):
                 symbol = trade['symbol']
                 source = trade.get('source', 'OKX')
                 
-                # Пробуем получить цену с биржи-источника
                 if source == "BingX":
                     try:
                         url = f"https://open-api.bingx.com/openApi/swap/v2/quote/ticker?symbol={symbol}-USDT"
@@ -470,7 +469,6 @@ def monitor_trades_loop(send_to_subscribers_func):
                             price = float(data["data"][0]["last"])
                     except: pass
                 
-                # Фоллбэк на OKX
                 if price is None or price == 0:
                     try:
                         url = f"https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP"
@@ -497,8 +495,8 @@ def monitor_trades_loop(send_to_subscribers_func):
                     
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     
-                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
-                    send_to_subscribers_func(msg)
+                    msg = f" <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    await send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -515,7 +513,7 @@ def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     
                     msg = f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
-                    send_to_subscribers_func(msg)
+                    await send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -532,10 +530,10 @@ def monitor_trades_loop(send_to_subscribers_func):
 
 
 # ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА =================
-def scanner_loop(send_to_subscribers_func):
+async def scanner_loop(send_to_subscribers_func):
     """
     Основной цикл сканера.
-    send_to_subscribers_func - функция для отправки сообщений подписчикам
+    send_to_subscribers_func - async функция для отправки сообщений подписчикам
     """
     print("🚀 Сканер запущен")
     load_active_trades_from_file()
@@ -551,16 +549,16 @@ def scanner_loop(send_to_subscribers_func):
         
         if 0 <= msk_hour < 6:
             if not last_night_mode:
-                send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
+                await send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
                 last_night_mode = True
             time.sleep(600)
             continue
         
         if last_night_mode:
-            send_to_subscribers_func(random.choice(WAKE_MESSAGES))
+            await send_to_subscribers_func(random.choice(WAKE_MESSAGES))
             last_night_mode = False
         
-        print(f"\n [{now.strftime('%H:%M')}] Цикл...")
+        print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
         
         gainers, losers = get_pump_dump_radar(10)
         radar_symbols = [g['symbol'] for g in gainers] + [l['symbol'] for l in losers]
@@ -569,15 +567,15 @@ def scanner_loop(send_to_subscribers_func):
         for i, g in enumerate(gainers, 1):
             radar_dict[g['symbol']] = {'emoji': '', 'text': f'Топ роста #{i}'}
         for i, l in enumerate(losers, 1):
-            radar_dict[l['symbol']] = {'emoji': '📉', 'text': f'Топ падения #{i}'}
+            radar_dict[l['symbol']] = {'emoji': '', 'text': f'Топ падения #{i}'}
         
         regular_symbols = list(set(get_top_movers(25)))
         symbols = list(set(radar_symbols + regular_symbols))
         
-        print(f"📊 Сканирую {len(symbols)} монет")
+        print(f" Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
-        print(" Сканирую Месяц...")
+        print("📅 Сканирую Месяц...")
         
         for symbol in symbols:
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
@@ -590,7 +588,7 @@ def scanner_loop(send_to_subscribers_func):
                     sig = find_best_signal(df, symbol, "1M", "Месяц", source, radar_info)
                     if sig:
                         monthly_directions[symbol] = sig['direction']
-                        send_to_subscribers_func(sig['message'])
+                        await send_to_subscribers_func(sig['message'])
                         SENT_SIGNALS.add(sig['message_key'])
                         save_sent_signals()
                         print(f"✅ {symbol} (Месяц): {sig['direction']}")
@@ -611,12 +609,12 @@ def scanner_loop(send_to_subscribers_func):
                     if sig:
                         if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
                             continue
-                        send_to_subscribers_func(sig['message'])
+                        await send_to_subscribers_func(sig['message'])
                         SENT_SIGNALS.add(sig['message_key'])
                         save_sent_signals()
                         print(f"✅ {symbol} (Неделя): {sig['direction']}")
                         time.sleep(1.5)
             time.sleep(0.3)
         
-        print(f" Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
+        print(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
         time.sleep(SCAN_INTERVAL_MINUTES * 60)
