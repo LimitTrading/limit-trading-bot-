@@ -12,7 +12,8 @@ from config import (
 from database import (
     init_db, get_or_create_user, check_subscription, activate_trial,
     add_subscription, remove_subscription, get_all_subscribers,
-    get_bot_stats, get_top_referrers
+    get_bot_stats, get_top_referrers, get_all_users_for_notify,
+    reset_referrals
 )
 from payment import create_payment, create_invoice
 from keyboards import (
@@ -55,10 +56,15 @@ async def cmd_start(message: Message):
     if user_id == ADMIN_ID:
         text = (
             f"👑 <b>Панель администратора</b>\n\n"
+            f"Вы владелец бота Limit Trading.\n\n"
             f"📋 Команды:\n"
             f"/admin_stats — статистика\n"
             f"/admin_add user_id days — добавить подписку\n"
-            f"/admin_remove user_id — удалить подписку"
+            f"/admin_remove user_id — удалить подписку\n"
+            f"/admin_notify <текст> — рассылка всем\n"
+            f"/start_contest — запустить конкурс\n"
+            f"/announce_winner <ник> — объявить победителя\n\n"
+            f"Используйте кнопки меню для навигации."
         )
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
         return
@@ -107,7 +113,7 @@ async def cmd_status(message: Message):
     if sub_status['status'] == 'trial':
         text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
+        text = f" <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
         text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
         
@@ -115,6 +121,8 @@ async def cmd_status(message: Message):
 
 @dp.message(F.text.in_({"👥 Рефералы", "Рефералы"}))
 async def cmd_referral(message: Message):
+    logger.info(f"🔍 Нажата кнопка Рефералы от user {message.from_user.id}")
+    
     user_id = message.from_user.id
     ref_link = f"https://t.me/{bot.username}?start={user_id}"
     text = (
@@ -122,7 +130,7 @@ async def cmd_referral(message: Message):
         f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💰 <b>Бонусная система</b>\n"
         f"При оплате подписки вашим рефералом вы получаете 50% от стоимости его тарифа.\n\n"
-        f"🏆 <b>Ежемесячный конкурс</b>\n"
+        f" <b>Ежемесячный конкурс</b>\n"
         f"Участник, который привел больше всего оплативших рефералов, получает 50$ на счет своей биржи.\n"
         f"Конкурс активируется при достижении призового фонда."
     )
@@ -132,7 +140,7 @@ async def cmd_referral(message: Message):
 async def cmd_leaderboard(message: Message):
     top_users = get_top_referrers(5)
     if not top_users:
-        text = "🏆 <b>Топ рефереров</b>\n\n Пока пусто. Стань первым!"
+        text = "🏆 <b>Топ рефереров</b>\n\n🚀 Пока пусто. Стань первым!"
     else:
         text = "🏆 <b>Топ рефереров</b>\n\n"
         medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
@@ -149,6 +157,11 @@ async def cmd_tariffs(message: Message):
         f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
         f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"🔒 <b>Безопасная оплата через NOWPayments</b>\n"
+        f"Официальный платёжный шлюз для криптовалют.\n"
+        f"✅ Мгновенное подтверждение\n"
+        f"✅ Поддержка всех популярных криптовалют\n"
+        f"✅ Полная безопасность транзакций\n\n"
         f"💳 Хотите оплатить картой в рублях?\n"
         f"Напишите администратору: "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
@@ -167,7 +180,7 @@ async def cb_select_tariff(callback: CallbackQuery):
 @dp.callback_query(F.data == "back_to_tariffs")
 async def cb_back_to_tariffs(callback: CallbackQuery):
     text = (
-        f"💳 <b>Выберите тариф</b>\n\n"
+        f" <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
         f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
@@ -195,7 +208,7 @@ async def cb_pay_direct(callback: CallbackQuery):
         f"💳 <b>Оплата USDT (TRC-20)</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: <b>{result['pay_amount']} USDT</b>\n\n"
-        f"📍 <b>Адрес:</b>\n"
+        f" <b>Адрес:</b>\n"
         f"<code>{result['pay_address']}</code>\n\n"
         f"⚠️ Отправляйте ТОЧНУЮ сумму в сети TRC-20.\n"
         f"Подписка активируется автоматически."
@@ -236,7 +249,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
 async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
-    text = f" <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
+    text = f"📊 <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
@@ -268,13 +281,137 @@ async def cmd_admin_remove(message: Message):
     except ValueError:
         await message.answer("Ошибка: нужен числовой ID.")
 
+@dp.message(Command("admin_notify"))
+async def cmd_admin_notify(message: Message):
+    if message.from_user.id != ADMIN_ID: return
+    
+    args = message.text.split(maxsplit=1)
+    if len(args) < 2:
+        await message.answer("Использование: /admin_notify <текст сообщения>")
+        return
+    
+    notification_text = args[1]
+    all_users = get_all_users_for_notify()
+    
+    if not all_users:
+        await message.answer("Нет пользователей для рассылки.")
+        return
+    
+    sent_count = 0
+    failed_count = 0
+    
+    for user_id in all_users:
+        try:
+            await bot.send_message(user_id, notification_text, parse_mode='HTML', disable_web_page_preview=True)
+            sent_count += 1
+            await asyncio.sleep(0.05)
+        except Exception as e:
+            failed_count += 1
+            logger.error(f"Ошибка отправки {user_id}: {e}")
+    
+    await message.answer(f"✅ Рассылка завершена!\n\nОтправлено: {sent_count}\nОшибок: {failed_count}")
+
+@dp.message(Command("start_contest"))
+async def cmd_start_contest(message: Message):
+    if message.from_user.id != ADMIN_ID: return
+    
+    reset_referrals()
+    logger.info("🏆 Рефералы обнулены для нового конкурса")
+    
+    contest_text = (
+        f" <b>КОНКУРС НАЧАЛСЯ!</b>\n\n"
+        f"Уважаемые участники!\n\n"
+        f"Мы запускаем <b>ежемесячный конкурс рефералов</b> с призовым фондом <b>50$</b> на ваш торговый счет биржи!\n\n"
+        f"📋 <b>Условия:</b>\n"
+        f"• Приглашайте друзей по вашей персональной ссылке\n"
+        f"• Друг должен <b>оплатить подписку</b> (триал не считается)\n"
+        f"• Участник с наибольшим количеством оплат получает <b>50$ на счет биржи</b>\n\n"
+        f"⏰ <b>Срок:</b> до конца текущего месяца\n\n"
+        f"🔗 <b>Ваша ссылка:</b>\n"
+        f"Нажмите кнопку <b>'👥 Рефералы'</b> в меню ниже\n\n"
+        f"Удачи! 🚀"
+    )
+    
+    all_users = get_all_users_for_notify()
+    
+    if not all_users:
+        await message.answer("Нет пользователей для рассылки.")
+        return
+    
+    sent_count = 0
+    failed_count = 0
+    
+    for user_id in all_users:
+        try:
+            await bot.send_message(user_id, contest_text, parse_mode='HTML', disable_web_page_preview=True)
+            sent_count += 1
+            await asyncio.sleep(0.05)
+        except Exception as e:
+            failed_count += 1
+            logger.error(f"Ошибка отправки {user_id}: {e}")
+    
+    await message.answer(
+        f"🏆 <b>Конкурс запущен!</b>\n\n"
+        f"✅ Рефералы обнулены\n"
+        f"📩 Рассылка завершена:\n"
+        f"Отправлено: {sent_count}\n"
+        f"Ошибок: {failed_count}"
+    )
+
+@dp.message(Command("announce_winner"))
+async def cmd_announce_winner(message: Message):
+    if message.from_user.id != ADMIN_ID: return
+    
+    args = message.text.split(maxsplit=1)
+    if len(args) < 2:
+        await message.answer("Использование: /announce_winner <никнейм или номер победителя>")
+        return
+    
+    winner = args[1]
+    
+    winner_text = (
+        f"🏆 <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
+        f"Поздравляем победителя!\n\n"
+        f"🥇 <b>Победитель:</b> {winner}\n\n"
+        f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
+        f"📩 <b>Для получения выигрыша:</b>\n"
+        f"Напишите администратору канала "
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
+        f"Спасибо всем участникам! Следите за новыми конкурсами! 🚀"
+    )
+    
+    all_users = get_all_users_for_notify()
+    
+    if not all_users:
+        await message.answer("Нет пользователей для рассылки.")
+        return
+    
+    sent_count = 0
+    failed_count = 0
+    
+    for user_id in all_users:
+        try:
+            await bot.send_message(user_id, winner_text, parse_mode='HTML', disable_web_page_preview=True)
+            sent_count += 1
+            await asyncio.sleep(0.05)
+        except Exception as e:
+            failed_count += 1
+            logger.error(f"Ошибка отправки {user_id}: {e}")
+    
+    await message.answer(
+        f"🏆 <b>Победитель объявлен!</b>\n\n"
+        f" Победитель: {winner}\n"
+        f"📩 Рассылка завершена:\n"
+        f"Отправлено: {sent_count}\n"
+        f"Ошибок: {failed_count}"
+    )
+
 # ================= ЗАПУСК =================
 
 async def main():
     init_db()
     logger.info("✅ База данных готова")
     
-    # Запуск сканера в фоне (в отдельных потоках)
     scanner_thread = threading.Thread(target=lambda: scanner_loop(send_to_subscribers), daemon=True)
     scanner_thread.start()
     
