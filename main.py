@@ -40,7 +40,7 @@ async def send_to_subscribers(message: str):
         try:
             await bot.send_message(user_id, message, parse_mode='HTML', disable_web_page_preview=True)
         except Exception as e:
-            logger.error(f"❌ Ошибка отправки пользователю {user_id}: {e}")
+            logger.error(f" Ошибка отправки пользователю {user_id}: {e}")
 
 # ================= ОБРАБОТЧИКИ КОМАНД И МЕНЮ =================
 
@@ -51,7 +51,7 @@ async def cmd_start(message: Message):
     args = message.text.split()
     referred_by = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
     
-    await get_or_create_user(user_id, username, referred_by)
+    get_or_create_user(user_id, username, referred_by)
     
     if user_id == ADMIN_ID:
         text = (
@@ -66,15 +66,15 @@ async def cmd_start(message: Message):
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
         return
     
-    sub_status = await check_subscription(user_id)
+    sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'none':
-        await activate_trial(user_id)
+        activate_trial(user_id)
         text = " <b>Добро пожаловать!</b>\n\nВам активирован бесплатный триал на 3 дня.\nВы будете получать сигналы в личку."
     elif sub_status['status'] == 'trial':
         text = f"👋 С возвращением!\n⏳ До конца триала: {int(sub_status['hours_left'])} ч."
     elif sub_status['status'] == 'premium':
-        text = f"✅ Подписка активна!\n Осталось дней: {sub_status['days_left']}"
+        text = f"✅ Подписка активна!\n📆 Осталось дней: {sub_status['days_left']}"
     else:
         text = "⚠️ Подписка истекла. Продлите доступ в разделе 'Тарифы'."
     
@@ -83,38 +83,38 @@ async def cmd_start(message: Message):
 @dp.message(F.text.in_({"📊 Мой статус", "Мой статус"}))
 async def cmd_status(message: Message):
     user_id = message.from_user.id
-    sub_status = await check_subscription(user_id)
+    sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'none':
         text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
     elif sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
         text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
-        text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка истекла."
+        text = "📊 <b>Ваш статус</b>\n\n️ Подписка истекла."
         
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({" Рефералы", "Рефералы"}))
+@dp.message(F.text.in_({"👥 Рефералы", "Рефералы"}))
 async def cmd_referral(message: Message):
     user_id = message.from_user.id
     ref_link = f"https://t.me/{bot.username}?start={user_id}"
     text = (
         f"👥 <b>Реферальная система</b>\n\n"
-        f"🔗 <b>Ваша ссылка:</b>\n<code>{ref_link}</code>\n\n"
+        f" <b>Ваша ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💎 Если друг оплатит подписку, вы получите бонус!"
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({" Топ рефереров", "Топ рефереров"}))
+@dp.message(F.text.in_({"🏆 Топ рефереров", "Топ рефереров"}))
 async def cmd_leaderboard(message: Message):
     top_users = get_top_referrers(5)
     if not top_users:
         text = "🏆 <b>Топ рефереров</b>\n\n🚀 Пока пусто. Стань первым!"
     else:
         text = "🏆 <b>Топ рефереров</b>\n\n"
-        medals = ["🥇", "🥈", "", "4️⃣", "5️⃣"]
+        medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
         for i, user in enumerate(top_users):
             text += f"{medals[i]} User {user['user_id']} — {user['count']} оплат\n"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
@@ -122,7 +122,7 @@ async def cmd_leaderboard(message: Message):
 @dp.message(F.text.in_({"💳 Тарифы", "Тарифы"}))
 async def cmd_tariffs(message: Message):
     text = (
-        f"💳 <b>Выберите тариф</b>\n\n"
+        f" <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
         f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
@@ -190,7 +190,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
     plan = callback.data.replace("pay_invoice_", "")
     user_id = callback.from_user.id
     
-    await callback.message.edit_text("⏳ <b>Создаю ссылку...</b>", parse_mode='HTML')
+    await callback.message.edit_text(" <b>Создаю ссылку...</b>", parse_mode='HTML')
     await callback.answer()
     
     result = create_invoice(user_id, plan)
@@ -200,7 +200,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
         return
     
     text = (
-        f"🌐 <b>Оплата через NOWPayments</b>\n\n"
+        f" <b>Оплата через NOWPayments</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: {PRICES[plan]}$\n\n"
         f"Нажмите кнопку ниже. Там можно выбрать крипту или карту.\n\n"
@@ -216,8 +216,8 @@ async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
     text = (
-        f" <b>Статистика бота</b>\n\n"
-        f"👥 Всего юзеров: {stats['total']}\n"
+        f"📊 <b>Статистика бота</b>\n\n"
+        f" Всего юзеров: {stats['total']}\n"
         f"🔥 Триалов: {stats['trial']}\n"
         f"💎 Premium: {stats['premium']}"
     )
@@ -260,7 +260,7 @@ async def webhook_handler(request):
         payment_status = data.get("payment_status")
         order_id = data.get("order_id")
         
-        logger.info(f" Webhook: status={payment_status}, order={order_id}")
+        logger.info(f"📩 Webhook: status={payment_status}, order={order_id}")
         
         if payment_status in ["finished", "confirmed"]:
             parts = order_id.split("_")
@@ -291,7 +291,7 @@ async def webhook_handler(request):
 # ================= ЗАПУСК =================
 
 async def main():
-    await init_db()
+    init_db()  # ← УБРАН await, т.к. функция синхронная
     logger.info("✅ База данных готова")
     
     # Запуск фоновых задач (сканер и мониторинг)
@@ -306,7 +306,7 @@ async def main():
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", 8080)
     await site.start()
-    logger.info("🌐 Webhook сервер запущен на порту 8080")
+    logger.info(" Webhook сервер запущен на порту 8080")
     
     # Запуск бота
     logger.info("🤖 Бот запущен")
