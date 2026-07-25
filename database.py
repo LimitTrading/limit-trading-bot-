@@ -11,7 +11,6 @@ def init_db():
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    # Таблица пользователей
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS users (
             user_id BIGINT PRIMARY KEY,
@@ -21,7 +20,6 @@ def init_db():
         )
     ''')
     
-    # Таблица подписок
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS subscriptions (
             user_id BIGINT PRIMARY KEY,
@@ -31,7 +29,6 @@ def init_db():
         )
     ''')
     
-    # Таблица логов сигналов
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS signals_log (
             id SERIAL PRIMARY KEY,
@@ -54,7 +51,7 @@ def get_or_create_user(user_id, username=None, referred_by=None):
     cursor.execute('''
         INSERT INTO users (user_id, username, referred_by) 
         VALUES (%s, %s, %s)
-        ON CONFLICT (user_id) DO NOTHING
+        ON CONFLICT (user_id) DO UPDATE SET username = COALESCE(EXCLUDED.username, users.username)
     ''', (user_id, username, referred_by))
     conn.commit()
     conn.close()
@@ -130,6 +127,24 @@ def get_all_subscribers():
     users = [row[0] for row in cursor.fetchall()]
     conn.close()
     return users
+
+def get_all_users_for_notify():
+    """Получить список всех пользователей для рассылки (включая триалы)"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('SELECT user_id FROM users')
+    users = [row[0] for row in cursor.fetchall()]
+    conn.close()
+    return users
+
+def reset_referrals():
+    """Обнулить всех рефералов для честного старта конкурса"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute('UPDATE users SET referred_by = NULL WHERE referred_by IS NOT NULL')
+    conn.commit()
+    conn.close()
+    print("✅ Рефералы обнулены")
 
 def get_signals_today(user_id):
     """Получить количество сигналов, отправленных пользователю сегодня"""
