@@ -48,7 +48,7 @@ COINGECKO_TO_EXCHANGE = {
 # ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
     "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    "🛑 Рынок сосет. До утра, бандиты.",
+    " Рынок сосет, и я сосу. До утра, бандиты.",
     "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
@@ -56,11 +56,11 @@ SLEEP_MESSAGES = [
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
     "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
-    " Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
+    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
 ]
 
 
-# ================= 🔥 ФУНКЦИИ БИРЖ =================
+# =================  ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -312,7 +312,7 @@ def format_price(price):
     else: return f"{price:.2f}"
 
 
-# ================= 🔥 РАСЧЕТ TP/SL =================
+# =================  РАСЧЕТ TP/SL =================
 def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     last = df.iloc[-1]
     levels = {}
@@ -428,11 +428,11 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     }
 
 
-# ================= МОНИТОРИНГ СДЕЛОК =================
-async def monitor_trades_loop(send_to_subscribers_func):
+# ================= МОНИТОРИНГ СДЕЛОК (СИНХРОННЫЙ) =================
+def monitor_trades_loop(send_to_subscribers_func):
     """
-    Цикл мониторинга сделок.
-    send_to_subscribers_func - async функция для отправки сообщений подписчикам
+    Цикл мониторинга сделок (синхронный, для запуска в потоке).
+    send_to_subscribers_func - синхронная функция для отправки сообщений
     """
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -495,8 +495,8 @@ async def monitor_trades_loop(send_to_subscribers_func):
                     
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     
-                    msg = f" <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
-                    await send_to_subscribers_func(msg)
+                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -513,7 +513,7 @@ async def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     
                     msg = f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
-                    await send_to_subscribers_func(msg)
+                    send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
                     history = load_history()
@@ -529,17 +529,17 @@ async def monitor_trades_loop(send_to_subscribers_func):
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
 
-# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА =================
-async def scanner_loop(send_to_subscribers_func):
+# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (СИНХРОННЫЙ) =================
+def scanner_loop(send_to_subscribers_func):
     """
-    Основной цикл сканера.
-    send_to_subscribers_func - async функция для отправки сообщений подписчикам
+    Основной цикл сканера (синхронный, для запуска в потоке).
+    send_to_subscribers_func - синхронная функция для отправки сообщений
     """
-    print("🚀 Сканер запущен")
+    print(" Сканер запущен")
     load_active_trades_from_file()
     load_sent_signals()
     load_tg_blocks()
-    print(f"📂 Загружено {len(ACTIVE_TRADES)} активных сделок")
+    print(f" Загружено {len(ACTIVE_TRADES)} активных сделок")
     
     last_night_mode = False
     
@@ -549,13 +549,13 @@ async def scanner_loop(send_to_subscribers_func):
         
         if 0 <= msk_hour < 6:
             if not last_night_mode:
-                await send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
+                send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
                 last_night_mode = True
             time.sleep(600)
             continue
         
         if last_night_mode:
-            await send_to_subscribers_func(random.choice(WAKE_MESSAGES))
+            send_to_subscribers_func(random.choice(WAKE_MESSAGES))
             last_night_mode = False
         
         print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
@@ -565,9 +565,9 @@ async def scanner_loop(send_to_subscribers_func):
         
         radar_dict = {}
         for i, g in enumerate(gainers, 1):
-            radar_dict[g['symbol']] = {'emoji': '', 'text': f'Топ роста #{i}'}
+            radar_dict[g['symbol']] = {'emoji': '📈', 'text': f'Топ роста #{i}'}
         for i, l in enumerate(losers, 1):
-            radar_dict[l['symbol']] = {'emoji': '', 'text': f'Топ падения #{i}'}
+            radar_dict[l['symbol']] = {'emoji': '📉', 'text': f'Топ падения #{i}'}
         
         regular_symbols = list(set(get_top_movers(25)))
         symbols = list(set(radar_symbols + regular_symbols))
@@ -588,7 +588,7 @@ async def scanner_loop(send_to_subscribers_func):
                     sig = find_best_signal(df, symbol, "1M", "Месяц", source, radar_info)
                     if sig:
                         monthly_directions[symbol] = sig['direction']
-                        await send_to_subscribers_func(sig['message'])
+                        send_to_subscribers_func(sig['message'])
                         SENT_SIGNALS.add(sig['message_key'])
                         save_sent_signals()
                         print(f"✅ {symbol} (Месяц): {sig['direction']}")
@@ -609,12 +609,12 @@ async def scanner_loop(send_to_subscribers_func):
                     if sig:
                         if symbol in monthly_directions and sig['direction'] != monthly_directions[symbol]:
                             continue
-                        await send_to_subscribers_func(sig['message'])
+                        send_to_subscribers_func(sig['message'])
                         SENT_SIGNALS.add(sig['message_key'])
                         save_sent_signals()
                         print(f"✅ {symbol} (Неделя): {sig['direction']}")
                         time.sleep(1.5)
             time.sleep(0.3)
         
-        print(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
+        print(f" Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
         time.sleep(SCAN_INTERVAL_MINUTES * 60)
