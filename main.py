@@ -78,7 +78,7 @@ async def cmd_start(message: Message):
         text = (
             f"👑 <b>Панель администратора</b>\n\n"
             f"Вы владелец бота Limit Trading.\n\n"
-            f" Команды:\n"
+            f"📋 Команды:\n"
             f"/admin_stats — статистика\n"
             f"/admin_add user_id days — добавить подписку\n"
             f"/admin_remove user_id — удалить подписку\n"
@@ -105,7 +105,7 @@ async def cmd_start(message: Message):
     elif sub_status['status'] == 'trial':
         text = (
             f"👋 <b>С возвращением!</b>\n\n"
-            f" До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
+            f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
             f"💎 <b>Реферальная программа</b>\n"
             f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
             f"Используйте меню ниже для управления подпиской."
@@ -120,7 +120,7 @@ async def cmd_start(message: Message):
         )
     else:
         text = (
-            f"️ <b>Подписка истекла.</b>\n\n"
+            f"⚠️ <b>Подписка истекла.</b>\n\n"
             f"Продлите доступ в разделе 'Тарифы'."
         )
     
@@ -132,9 +132,9 @@ async def cmd_status(message: Message):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
+        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
         text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
         
@@ -145,7 +145,9 @@ async def cmd_referral(message: Message):
     logger.info(f"🔍 Нажата кнопка Рефералы от user {message.from_user.id}")
     
     user_id = message.from_user.id
-    ref_link = f"https://t.me/{bot.username}?start={user_id}"
+    # Исправлено: используем точное имя бота из логов
+    ref_link = f"https://t.me/limit_trading_signals_bot?start={user_id}"
+    
     text = (
         f"👥 <b>Реферальная программа</b>\n\n"
         f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
@@ -161,10 +163,10 @@ async def cmd_referral(message: Message):
 async def cmd_leaderboard(message: Message):
     top_users = get_top_referrers(5)
     if not top_users:
-        text = "🏆 <b>Топ рефереров</b>\n\n Пока пусто. Стань первым!"
+        text = "🏆 <b>Топ рефереров</b>\n\n🚀 Пока пусто. Стань первым!"
     else:
         text = "🏆 <b>Топ рефереров</b>\n\n"
-        medals = ["🥇", "", "🥉", "4️", "5️⃣"]
+        medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
         for i, user in enumerate(top_users):
             text += f"{medals[i]} User {user['user_id']} — {user['count']} оплат\n"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
@@ -176,7 +178,7 @@ async def cmd_tariffs(message: Message):
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
         f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
-        f" <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
+        f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"🔒 <b>Безопасная оплата через NOWPayments</b>\n"
         f"Официальный платёжный шлюз для криптовалют.\n"
@@ -348,9 +350,9 @@ async def cmd_start_contest(message: Message):
         f"• Друг должен <b>оплатить подписку</b> (триал не считается)\n"
         f"• Участник с наибольшим количеством оплат получает <b>50$ на счет биржи</b>\n\n"
         f"⏰ <b>Срок:</b> до конца текущего месяца\n\n"
-        f" <b>Ваша ссылка:</b>\n"
-        f"Нажмите кнопку <b>' Рефералы'</b> в меню ниже\n\n"
-        f"Удачи! "
+        f"🔗 <b>Ваша ссылка:</b>\n"
+        f"Нажмите кнопку <b>'👥 Рефералы'</b> в меню ниже\n\n"
+        f"Удачи! 🚀"
     )
     
     all_users = get_all_users_for_notify()
@@ -393,7 +395,7 @@ async def cmd_announce_winner(message: Message):
     winner_text = (
         f"🏆 <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
         f"Поздравляем победителя!\n\n"
-        f" <b>Победитель:</b> {winner}\n\n"
+        f"🥇 <b>Победитель:</b> {winner}\n\n"
         f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
         f"📩 <b>Для получения выигрыша:</b>\n"
         f"Напишите администратору канала "
@@ -449,4 +451,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info(" Бот остановлен")
+        logger.info("🛑 Бот остановлен")
