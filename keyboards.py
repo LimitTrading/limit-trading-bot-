@@ -6,11 +6,22 @@ def get_main_menu():
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="📊 Мой статус"), KeyboardButton(text="👥 Рефералы")],
-            [KeyboardButton(text="🏆 Топ рефереров"), KeyboardButton(text="💳 Тарифы")]
+            [KeyboardButton(text=" Топ рефереров"), KeyboardButton(text="💳 Тарифы")],
+            [KeyboardButton(text="📖 Как работает бот")]
         ],
         resize_keyboard=True,
         input_field_placeholder="Выберите действие:"
     )
+    return keyboard
+
+
+def get_welcome_buttons():
+    """Кнопки для приветствия нового пользователя (inline)"""
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁 Активировать триал (3 дня)", callback_data="activate_trial")],
+        [InlineKeyboardButton(text="💳 Посмотреть тарифы", callback_data="show_tariffs")],
+        [InlineKeyboardButton(text="📖 Как работает бот", callback_data="how_it_works")]
+    ])
     return keyboard
 
 
@@ -30,7 +41,7 @@ def get_payment_choice_buttons(plan: str):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📋 Получить адрес для перевода", callback_data=f"pay_direct_{plan}")],
         [InlineKeyboardButton(text="🌐 Перейти к оплате на сайте", callback_data=f"pay_invoice_{plan}")],
-        [InlineKeyboardButton(text=" Назад к тарифам", callback_data="back_to_tariffs")]
+        [InlineKeyboardButton(text="🔙 Назад к тарифам", callback_data="back_to_tariffs")]
     ])
     return keyboard
 
