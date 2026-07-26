@@ -29,17 +29,13 @@ logger = logging.getLogger(__name__)
 bot = Bot(token=TG_BOT_TOKEN)
 dp = Dispatcher()
 
-# Имя бота
 BOT_USERNAME = "limit_trading_signals_bot"
 
-# ================= ОТПРАВКА ПОДПИСЧИКАМ (СИНХРОННАЯ) =================
 def send_to_subscribers_sync(message: str):
-    """Синхронная отправка всем активным подписчикам (для сканера в потоке)"""
     subscribers = get_all_subscribers()
     if not subscribers:
-        logger.info("⚠️ Нет активных подписчиков")
+        logger.info("No active subscribers")
         return
-    
     for user_id in subscribers:
         try:
             url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
@@ -50,23 +46,18 @@ def send_to_subscribers_sync(message: str):
                 'disable_web_page_preview': True
             }, timeout=10)
         except Exception as e:
-            logger.error(f"❌ Ошибка отправки {user_id}: {e}")
+            logger.error(f"Send error {user_id}: {e}")
 
-# ================= ОТПРАВКА ПОДПИСЧИКАМ (АСИНХРОННАЯ) =================
 async def send_to_subscribers(message: str):
-    """Асинхронная отправка для бота"""
     subscribers = get_all_subscribers()
     if not subscribers:
-        logger.info("⚠️ Нет активных подписчиков")
+        logger.info("No active subscribers")
         return
-    
     for user_id in subscribers:
         try:
             await bot.send_message(user_id, message, parse_mode='HTML', disable_web_page_preview=True)
         except Exception as e:
-            logger.error(f"❌ Ошибка отправки {user_id}: {e}")
-
-# ================= ОБРАБОТЧИКИ =================
+            logger.error(f"Send error {user_id}: {e}")
 
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
@@ -77,12 +68,11 @@ async def cmd_start(message: Message):
     
     get_or_create_user(user_id, username, referred_by)
     
-    # Администратор
     if user_id == ADMIN_ID:
         text = (
             f"👑 <b>Панель администратора</b>\n\n"
             f"Вы владелец бота Limit Trading.\n\n"
-            f"📋 Команды:\n"
+            f" Команды:\n"
             f"/admin_stats — статистика\n"
             f"/admin_add user_id days — добавить подписку\n"
             f"/admin_remove user_id — удалить подписку\n"
@@ -94,14 +84,12 @@ async def cmd_start(message: Message):
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
         return
     
-    # Проверяем статус
     sub_status = check_subscription(user_id)
     
-    # Если уже есть подписка или триал — показываем статус
     if sub_status['status'] in ['trial', 'premium']:
         if sub_status['status'] == 'trial':
             text = (
-                f" <b>С возвращением!</b>\n\n"
+                f"👋 <b>С возвращением!</b>\n\n"
                 f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
@@ -110,7 +98,7 @@ async def cmd_start(message: Message):
         else:
             text = (
                 f"✅ <b>Подписка активна!</b>\n\n"
-                f"📆 Осталось дней: {sub_status['days_left']}\n\n"
+                f" Осталось дней: {sub_status['days_left']}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
@@ -118,7 +106,6 @@ async def cmd_start(message: Message):
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
         return
     
-    # Новый пользователь — показываем приветствие с выбором
     text = (
         f"👋 <b>Привет! Я Limit Trading Bot</b>\n\n"
         f"Инструмент для поиска точек входа по техническим индикаторам.\n\n"
@@ -127,19 +114,16 @@ async def cmd_start(message: Message):
         f"• Нахожу сигналы LONG и SHORT по EMA/MA\n"
         f"• Присылаю готовую сделку: вход, стоп, тейк\n"
         f"• Отслеживаю каждую сделку до закрытия\n\n"
-        f" <b>Результаты:</b>\n"
+        f"📈 <b>Результаты:</b>\n"
         f"• Соотношение риск/прибыль: 1:3\n"
         f"• Стоп-лосс: 15%, Тейк: 5% (без учета плеча)\n\n"
         f"💎 <b>Реферальная программа</b>\n"
         f"Приглашай друзей — получай 50% от их подписки.\n\n"
-        f"⚠️ <b>Дисклеймер:</b>\n"
+        f"️ <b>Дисклеймер:</b>\n"
         f"Сигналы бота не являются финансовой рекомендацией (NFA). Торговля криптовалютами сопряжена с высокими рисками. Вы несете полную ответственность за свои торговые решения.\n\n"
         f"Выбери, что хочешь сделать:"
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_welcome_buttons())
-
-
-# ================= INLINE КНОПКИ ПРИВЕТСТВИЯ =================
 
 @dp.callback_query(F.data == "activate_trial")
 async def cb_activate_trial(callback: CallbackQuery):
@@ -175,7 +159,7 @@ async def cb_show_tariffs(callback: CallbackQuery):
         f"✅ Мгновенное подтверждение\n"
         f"✅ Поддержка всех популярных криптовалют\n"
         f"✅ Полная безопасность транзакций\n\n"
-        f"💳 Хотите оплатить картой в рублях?\n"
+        f" Хотите оплатить картой в рублях?\n"
         f"Напишите администратору: "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
     )
@@ -188,9 +172,9 @@ async def cb_how_it_works(callback: CallbackQuery):
         f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
-        f"📊 <b>Шаг 2: Технический анализ</b>\n"
+        f" <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние, которые показывают тренд и точки разворота.\n\n"
-        f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
+        f" <b>Шаг 3: Поиск точки входа</b>\n"
         f"Когда цена отклоняется от скользящих не более чем на 5%, бот входит в сделку с опережением 0.04% — то есть раньше толпы.\n\n"
         f"🛡️ <b>Шаг 4: Управление рисками</b>\n"
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
@@ -215,34 +199,28 @@ async def cb_back_to_menu(callback: CallbackQuery):
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_main_menu())
     await callback.answer()
 
-
-# ================= ОБРАБОТЧИКИ ГЛАВНОГО МЕНЮ =================
-# ВАЖНО: текст должен ТОЧНО совпадать с keyboards.py!
-
-@dp.message(F.text.in_({"📊 Мой статус", "Мой статус"}))
+@dp.message(F.text == " Мой статус")
 async def cmd_status(message: Message):
     user_id = message.from_user.id
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
+        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
-        text = "📊 <b>Ваш статус</b>\n\n️ Подписка не активна."
+        text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
         
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({"👥 Рефералы", "Рефералы"}))
+@dp.message(F.text == "👥 Рефералы")
 async def cmd_referral(message: Message):
-    logger.info(f"🔍 Нажата кнопка Рефералы от user {message.from_user.id}")
-    
     user_id = message.from_user.id
     ref_link = f"https://t.me/{BOT_USERNAME}?start={user_id}"
     
     text = (
         f"👥 <b>Реферальная программа</b>\n\n"
-        f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
+        f" <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💰 <b>Бонусная система</b>\n"
         f"При оплате подписки вашим рефералом вы получаете 50% от стоимости его тарифа.\n\n"
         f"🏆 <b>Ежемесячный конкурс</b>\n"
@@ -251,7 +229,7 @@ async def cmd_referral(message: Message):
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({"🏆 Топ рефереров", "Топ рефереров"}))
+@dp.message(F.text == "🏆 Топ рефереров")
 async def cmd_leaderboard(message: Message):
     top_users = get_top_referrers(5)
     if not top_users:
@@ -263,13 +241,13 @@ async def cmd_leaderboard(message: Message):
             text += f"{medals[i]} User {user['user_id']} — {user['count']} оплат\n"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({"💳 Тарифы", "Тарифы"}))
+@dp.message(F.text == "💳 Тарифы")
 async def cmd_tariffs(message: Message):
     text = (
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
-        f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
+        f" <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
         f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"🔒 <b>Безопасная оплата через NOWPayments</b>\n"
@@ -283,10 +261,10 @@ async def cmd_tariffs(message: Message):
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_tariff_buttons(), disable_web_page_preview=True)
 
-@dp.message(F.text.in_({"📖 Как работает бот", "Как работает бот"}))
+@dp.message(F.text == "📖 Как работает бот")
 async def cmd_how_it_works(message: Message):
     text = (
-        f" <b>Как работает Limit Trading Bot</b>\n\n"
+        f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
         f"📊 <b>Шаг 2: Технический анализ</b>\n"
@@ -297,7 +275,7 @@ async def cmd_how_it_works(message: Message):
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
         f"• Тейк-профит: 5% без учета плеча (фиксирует прибыль)\n"
         f"• Соотношение риск/прибыль: 1:3\n\n"
-        f"📡 <b>Шаг 5: Уведомления</b>\n"
+        f" <b>Шаг 5: Уведомления</b>\n"
         f"Ты получаешь сигнал в личку: направление (LONG/SHORT), цена входа, стоп и тейк.\n\n"
         f"🔔 <b>Шаг 6: Мониторинг</b>\n"
         f"Бот следит за сделкой каждые 2 минуты и присылает уведомление, когда сработает TP или SL.\n\n"
@@ -306,13 +284,10 @@ async def cmd_how_it_works(message: Message):
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-
-# ================= INLINE КНОПКИ ОПЛАТЫ =================
-
 @dp.callback_query(F.data.startswith("tariff_"))
 async def cb_select_tariff(callback: CallbackQuery):
     plan = callback.data.replace("tariff_", "")
-    text = f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n Стоимость: {PRICES[plan]}$\n\nВыберите способ оплаты:"
+    text = f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n💰 Стоимость: {PRICES[plan]}$\n\nВыберите способ оплаты:"
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_choice_buttons(plan))
     await callback.answer()
 
@@ -323,7 +298,7 @@ async def cb_back_to_tariffs(callback: CallbackQuery):
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
         f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
-        f" <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
+        f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━"
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_tariff_buttons())
@@ -365,11 +340,11 @@ async def cb_pay_invoice(callback: CallbackQuery):
     result = create_invoice(user_id, plan)
     
     if "error" in result:
-        await callback.message.edit_text(f" Ошибка: {result['error']}", parse_mode='HTML')
+        await callback.message.edit_text(f"❌ Ошибка: {result['error']}", parse_mode='HTML')
         return
     
     text = (
-        f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
+        f" <b>Безопасная оплата через NOWPayments</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: {PRICES[plan]}$\n\n"
         f"NOWPayments — официальный платёжный шлюз для криптовалют.\n"
@@ -382,14 +357,11 @@ async def cb_pay_invoice(callback: CallbackQuery):
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_url_buttons(result['invoice_url']), disable_web_page_preview=True)
 
-
-# ================= АДМИН =================
-
 @dp.message(Command("admin_stats"))
 async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
-    text = f"📊 <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
+    text = f" <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
@@ -427,7 +399,7 @@ async def cmd_admin_notify(message: Message):
     
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
-        await message.answer("Использование: /admin_notify &lt;текст сообщения&gt;")
+        await message.answer("Использование: /admin_notify <текст сообщения>")
         return
     
     notification_text = args[1]
@@ -447,7 +419,7 @@ async def cmd_admin_notify(message: Message):
             await asyncio.sleep(0.05)
         except Exception as e:
             failed_count += 1
-            logger.error(f"Ошибка отправки {user_id}: {e}")
+            logger.error(f"Send error {user_id}: {e}")
     
     await message.answer(f"✅ Рассылка завершена!\n\nОтправлено: {sent_count}\nОшибок: {failed_count}")
 
@@ -456,7 +428,7 @@ async def cmd_start_contest(message: Message):
     if message.from_user.id != ADMIN_ID: return
     
     reset_referrals()
-    logger.info("🏆 Рефералы обнулены для нового конкурса")
+    logger.info("Contest started, referrals reset")
     
     contest_text = (
         f"🏆 <b>КОНКУРС НАЧАЛСЯ!</b>\n\n"
@@ -488,7 +460,7 @@ async def cmd_start_contest(message: Message):
             await asyncio.sleep(0.05)
         except Exception as e:
             failed_count += 1
-            logger.error(f"Ошибка отправки {user_id}: {e}")
+            logger.error(f"Send error {user_id}: {e}")
     
     await message.answer(
         f"🏆 <b>Конкурс запущен!</b>\n\n"
@@ -504,17 +476,17 @@ async def cmd_announce_winner(message: Message):
     
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
-        await message.answer("Использование: /announce_winner &lt;никнейм или номер победителя&gt;")
+        await message.answer("Использование: /announce_winner <никнейм>")
         return
     
     winner = args[1]
     
     winner_text = (
-        f" <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
+        f"🏆 <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
         f"Поздравляем победителя!\n\n"
         f"🥇 <b>Победитель:</b> {winner}\n\n"
         f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
-        f"📩 <b>Для получения выигрыша:</b>\n"
+        f" <b>Для получения выигрыша:</b>\n"
         f"Напишите администратору канала "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
         f"Спасибо всем участникам! Следите за новыми конкурсами! 🚀"
@@ -536,32 +508,28 @@ async def cmd_announce_winner(message: Message):
             await asyncio.sleep(0.05)
         except Exception as e:
             failed_count += 1
-            logger.error(f"Ошибка отправки {user_id}: {e}")
+            logger.error(f"Send error {user_id}: {e}")
     
     await message.answer(
         f"🏆 <b>Победитель объявлен!</b>\n\n"
         f"🥇 Победитель: {winner}\n"
-        f" Рассылка завершена:\n"
+        f"📩 Рассылка завершена:\n"
         f"Отправлено: {sent_count}\n"
         f"Ошибок: {failed_count}"
     )
 
-
-# ================= ЗАПУСК =================
-
 async def main():
     init_db()
-    logger.info("✅ База данных готова")
+    logger.info("Database ready")
     
-    # Запуск сканера в отдельных потоках (чтобы не блокировать бота)
     scanner_thread = threading.Thread(target=lambda: scanner_loop(send_to_subscribers_sync), daemon=True)
     scanner_thread.start()
     
     monitor_thread = threading.Thread(target=lambda: monitor_trades_loop(send_to_subscribers_sync), daemon=True)
     monitor_thread.start()
     
-    logger.info("🚀 Сканер запущен")
-    logger.info(" Бот запущен")
+    logger.info("Scanner started")
+    logger.info("Bot started")
     
     await dp.start_polling(bot)
 
@@ -569,4 +537,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info(" Бот остановлен")
+        logger.info("Bot stopped")
