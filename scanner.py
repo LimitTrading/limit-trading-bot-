@@ -48,7 +48,7 @@ COINGECKO_TO_EXCHANGE = {
 # ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
     "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    " Рынок сосет, и я сосу. До утра, бандиты.",
+    "🛑 Рынок сосет. До утра, бандиты.",
     "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
@@ -60,7 +60,7 @@ WAKE_MESSAGES = [
 ]
 
 
-# =================  ФУНКЦИИ БИРЖ =================
+# ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -312,7 +312,7 @@ def format_price(price):
     else: return f"{price:.2f}"
 
 
-# =================  РАСЧЕТ TP/SL =================
+# ================= 🔥 РАСЧЕТ TP/SL =================
 def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     last = df.iloc[-1]
     levels = {}
@@ -359,7 +359,7 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     return sl, tp, rr_ratio
 
 
-# ================= ПОИСК СИГНАЛА (БЕЗ "Источник" и "Уровень") =================
+# ================= ПОИСК СИГНАЛА =================
 def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
     signal_key = f"{symbol}_{tf_api}"
@@ -414,14 +414,14 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     arrow = "🟢" if direction == "LONG" else "🔴"
     radar_tag = f" {radar_info['emoji']} {radar_info['text']}" if radar_info else ""
     
-    # ✅ УБРАНЫ "Источник" и "Уровень"
     return {
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
             f"🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
-            f"📊 R:R: {rr_ratio:.2f}"
+            f" R:R: {rr_ratio:.2f}\n\n"
+            f"⚠️ <i>Вход не более 1-2% от депозита. Оценивайте свои финансовые риски. </i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
@@ -432,7 +432,6 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
 def monitor_trades_loop(send_to_subscribers_func):
     """
     Цикл мониторинга сделок (синхронный, для запуска в потоке).
-    send_to_subscribers_func - синхронная функция для отправки сообщений
     """
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -495,7 +494,7 @@ def monitor_trades_loop(send_to_subscribers_func):
                     
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     
-                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    msg = f" <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -533,13 +532,12 @@ def monitor_trades_loop(send_to_subscribers_func):
 def scanner_loop(send_to_subscribers_func):
     """
     Основной цикл сканера (синхронный, для запуска в потоке).
-    send_to_subscribers_func - синхронная функция для отправки сообщений
     """
-    print(" Сканер запущен")
+    print("🚀 Сканер запущен")
     load_active_trades_from_file()
     load_sent_signals()
     load_tg_blocks()
-    print(f" Загружено {len(ACTIVE_TRADES)} активных сделок")
+    print(f"📂 Загружено {len(ACTIVE_TRADES)} активных сделок")
     
     last_night_mode = False
     
@@ -572,7 +570,7 @@ def scanner_loop(send_to_subscribers_func):
         regular_symbols = list(set(get_top_movers(25)))
         symbols = list(set(radar_symbols + regular_symbols))
         
-        print(f" Сканирую {len(symbols)} монет")
+        print(f"📊 Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
         print("📅 Сканирую Месяц...")
@@ -616,5 +614,5 @@ def scanner_loop(send_to_subscribers_func):
                         time.sleep(1.5)
             time.sleep(0.3)
         
-        print(f" Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
+        print(f"⏳ Следующий цикл через {SCAN_INTERVAL_MINUTES} мин\n")
         time.sleep(SCAN_INTERVAL_MINUTES * 60)
