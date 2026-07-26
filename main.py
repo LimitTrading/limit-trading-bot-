@@ -120,19 +120,19 @@ async def cmd_start(message: Message):
     
     # Новый пользователь — показываем приветствие с выбором
     text = (
-        f" <b>Привет! Я Limit Trading Bot</b>\n\n"
+        f"👋 <b>Привет! Я Limit Trading Bot</b>\n\n"
         f"Инструмент для поиска точек входа по техническим индикаторам.\n\n"
         f"📊 <b>Как работает бот:</b>\n"
         f"• Сканирую 45+ монет каждые 15 минут\n"
         f"• Нахожу сигналы LONG и SHORT по EMA/MA\n"
         f"• Присылаю готовую сделку: вход, стоп, тейк\n"
         f"• Отслеживаю каждую сделку до закрытия\n\n"
-        f"📈 <b>Результаты:</b>\n"
+        f" <b>Результаты:</b>\n"
         f"• Соотношение риск/прибыль: 1:3\n"
         f"• Стоп-лосс: 15%, Тейк: 5% (без учета плеча)\n\n"
         f"💎 <b>Реферальная программа</b>\n"
         f"Приглашай друзей — получай 50% от их подписки.\n\n"
-        f"️ <b>Дисклеймер:</b>\n"
+        f"⚠️ <b>Дисклеймер:</b>\n"
         f"Сигналы бота не являются финансовой рекомендацией (NFA). Торговля криптовалютами сопряжена с высокими рисками. Вы несете полную ответственность за свои торговые решения.\n\n"
         f"Выбери, что хочешь сделать:"
     )
@@ -185,11 +185,12 @@ async def cb_show_tariffs(callback: CallbackQuery):
 @dp.callback_query(F.data == "how_it_works")
 async def cb_how_it_works(callback: CallbackQuery):
     text = (
+        f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
         f"📊 <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние, которые показывают тренд и точки разворота.\n\n"
-        f" <b>Шаг 3: Поиск точки входа</b>\n"
+        f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
         f"Когда цена отклоняется от скользящих не более чем на 5%, бот входит в сделку с опережением 0.04% — то есть раньше толпы.\n\n"
         f"🛡️ <b>Шаг 4: Управление рисками</b>\n"
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
@@ -216,6 +217,7 @@ async def cb_back_to_menu(callback: CallbackQuery):
 
 
 # ================= ОБРАБОТЧИКИ ГЛАВНОГО МЕНЮ =================
+# ВАЖНО: текст должен ТОЧНО совпадать с keyboards.py!
 
 @dp.message(F.text.in_({"📊 Мой статус", "Мой статус"}))
 async def cmd_status(message: Message):
@@ -223,11 +225,11 @@ async def cmd_status(message: Message):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f" <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
+        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
-        text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
+        text = "📊 <b>Ваш статус</b>\n\n️ Подписка не активна."
         
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
@@ -239,7 +241,7 @@ async def cmd_referral(message: Message):
     ref_link = f"https://t.me/{BOT_USERNAME}?start={user_id}"
     
     text = (
-        f" <b>Реферальная программа</b>\n\n"
+        f"👥 <b>Реферальная программа</b>\n\n"
         f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💰 <b>Бонусная система</b>\n"
         f"При оплате подписки вашим рефералом вы получаете 50% от стоимости его тарифа.\n\n"
@@ -261,7 +263,7 @@ async def cmd_leaderboard(message: Message):
             text += f"{medals[i]} User {user['user_id']} — {user['count']} оплат\n"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text.in_({" Тарифы", "Тарифы"}))
+@dp.message(F.text.in_({"💳 Тарифы", "Тарифы"}))
 async def cmd_tariffs(message: Message):
     text = (
         f"💳 <b>Выберите тариф</b>\n\n"
@@ -284,6 +286,7 @@ async def cmd_tariffs(message: Message):
 @dp.message(F.text.in_({"📖 Как работает бот", "Как работает бот"}))
 async def cmd_how_it_works(message: Message):
     text = (
+        f" <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
         f"📊 <b>Шаг 2: Технический анализ</b>\n"
@@ -294,12 +297,12 @@ async def cmd_how_it_works(message: Message):
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
         f"• Тейк-профит: 5% без учета плеча (фиксирует прибыль)\n"
         f"• Соотношение риск/прибыль: 1:3\n\n"
-        f" <b>Шаг 5: Уведомления</b>\n"
+        f"📡 <b>Шаг 5: Уведомления</b>\n"
         f"Ты получаешь сигнал в личку: направление (LONG/SHORT), цена входа, стоп и тейк.\n\n"
         f"🔔 <b>Шаг 6: Мониторинг</b>\n"
         f"Бот следит за сделкой каждые 2 минуты и присылает уведомление, когда сработает TP или SL.\n\n"
         f"⚠️ <b>Важно:</b>\n"
-        f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ и соблюдайте риск-менеджмент."
+        f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ (DYOR) и соблюдайте риск-менеджмент."
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
@@ -309,7 +312,7 @@ async def cmd_how_it_works(message: Message):
 @dp.callback_query(F.data.startswith("tariff_"))
 async def cb_select_tariff(callback: CallbackQuery):
     plan = callback.data.replace("tariff_", "")
-    text = f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n💰 Стоимость: {PRICES[plan]}$\n\nВыберите способ оплаты:"
+    text = f"💳 <b>Вы выбрали: {NAMES[plan]}</b>\n Стоимость: {PRICES[plan]}$\n\nВыберите способ оплаты:"
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_choice_buttons(plan))
     await callback.answer()
 
@@ -346,7 +349,7 @@ async def cb_pay_direct(callback: CallbackQuery):
         f"Сумма: <b>{result['pay_amount']} USDT</b>\n\n"
         f"📍 <b>Адрес:</b>\n"
         f"<code>{result['pay_address']}</code>\n\n"
-        f"️ Отправляйте ТОЧНУЮ сумму в сети TRC-20.\n"
+        f"⚠️ Отправляйте ТОЧНУЮ сумму в сети TRC-20.\n"
         f"Подписка активируется автоматически."
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_back_to_tariffs(), disable_web_page_preview=True)
@@ -362,7 +365,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
     result = create_invoice(user_id, plan)
     
     if "error" in result:
-        await callback.message.edit_text(f"❌ Ошибка: {result['error']}", parse_mode='HTML')
+        await callback.message.edit_text(f" Ошибка: {result['error']}", parse_mode='HTML')
         return
     
     text = (
@@ -464,9 +467,9 @@ async def cmd_start_contest(message: Message):
         f"• Друг должен <b>оплатить подписку</b> (триал не считается)\n"
         f"• Участник с наибольшим количеством оплат получает <b>50$ на счет биржи</b>\n\n"
         f"⏰ <b>Срок:</b> до конца текущего месяца\n\n"
-        f" <b>Ваша ссылка:</b>\n"
-        f"Нажмите кнопку <b>' Рефералы'</b> в меню ниже\n\n"
-        f"Удачи! "
+        f"🔗 <b>Ваша ссылка:</b>\n"
+        f"Нажмите кнопку <b>'👥 Рефералы'</b> в меню ниже\n\n"
+        f"Удачи! 🚀"
     )
     
     all_users = get_all_users_for_notify()
@@ -507,11 +510,11 @@ async def cmd_announce_winner(message: Message):
     winner = args[1]
     
     winner_text = (
-        f"🏆 <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
+        f" <b>КОНКУРС ЗАВЕРШЁН!</b>\n\n"
         f"Поздравляем победителя!\n\n"
         f"🥇 <b>Победитель:</b> {winner}\n\n"
         f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
-        f" <b>Для получения выигрыша:</b>\n"
+        f"📩 <b>Для получения выигрыша:</b>\n"
         f"Напишите администратору канала "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
         f"Спасибо всем участникам! Следите за новыми конкурсами! 🚀"
@@ -538,7 +541,7 @@ async def cmd_announce_winner(message: Message):
     await message.answer(
         f"🏆 <b>Победитель объявлен!</b>\n\n"
         f"🥇 Победитель: {winner}\n"
-        f"📩 Рассылка завершена:\n"
+        f" Рассылка завершена:\n"
         f"Отправлено: {sent_count}\n"
         f"Ошибок: {failed_count}"
     )
@@ -558,7 +561,7 @@ async def main():
     monitor_thread.start()
     
     logger.info("🚀 Сканер запущен")
-    logger.info("🤖 Бот запущен")
+    logger.info(" Бот запущен")
     
     await dp.start_polling(bot)
 
@@ -566,4 +569,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("🛑 Бот остановлен")
+        logger.info(" Бот остановлен")
