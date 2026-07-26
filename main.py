@@ -3,7 +3,7 @@ import logging
 import threading
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 import requests
 
 from config import (
@@ -119,7 +119,7 @@ async def cmd_start(message: Message):
         f"• Стоп-лосс: 15%, Тейк: 5% (без учета плеча)\n\n"
         f"💎 <b>Реферальная программа</b>\n"
         f"Приглашай друзей — получай 50% от их подписки.\n\n"
-        f"⚠️ <b>Дисклеймер:</b>\n"
+        f"️ <b>Дисклеймер:</b>\n"
         f"Сигналы бота не являются финансовой рекомендацией (NFA). Торговля криптовалютами сопряжена с высокими рисками. Вы несете полную ответственность за свои торговые решения.\n\n"
         f"Выбери, что хочешь сделать:"
     )
@@ -133,8 +133,7 @@ async def cb_activate_trial(callback: CallbackQuery):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] in ['trial', 'premium']:
-        # ИСПРАВЛЕНО: используем answer вместо edit_text для ReplyKeyboardMarkup
-        await callback.message.answer("⚠️ У вас уже активна подписка или триал.", reply_markup=get_main_menu())
+        await callback.message.answer("️ У вас уже активна подписка или триал.", reply_markup=get_main_menu())
         await callback.answer()
         return
     
@@ -164,9 +163,17 @@ async def cb_show_tariffs(callback: CallbackQuery):
         f"✅ Полная безопасность транзакций\n\n"
         f"💳 Хотите оплатить картой в рублях?\n"
         f"Напишите администратору: "
-        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
+        f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
+        f"🎁 <b>Хочешь сначала протестировать?</b>\n"
+        f"Активируй 3 дня бесплатного доступа прямо сейчас! 👇"
     )
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_tariff_buttons(), disable_web_page_preview=True)
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁 Активировать триал (3 дня)", callback_data="activate_trial")],
+        [InlineKeyboardButton(text="🔙 Назад к приветствию", callback_data="back_to_menu")]
+    ])
+    
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=keyboard, disable_web_page_preview=True)
     await callback.answer()
 
 @dp.callback_query(F.data == "how_it_works")
@@ -183,25 +190,66 @@ async def cb_how_it_works(callback: CallbackQuery):
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
         f"• Тейк-профит: 5% без учета плеча (фиксирует прибыль)\n"
         f"• Соотношение риск/прибыль: 1:3\n\n"
-        f"📡 <b>Шаг 5: Уведомления</b>\n"
+        f" <b>Шаг 5: Уведомления</b>\n"
         f"Ты получаешь сигнал в личку: направление (LONG/SHORT), цена входа, стоп и тейк.\n\n"
         f"🔔 <b>Шаг 6: Мониторинг</b>\n"
         f"Бот следит за сделкой каждые 2 минуты и присылает уведомление, когда сработает TP или SL.\n\n"
         f"⚠️ <b>Важно:</b>\n"
-        f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ (DYOR) и соблюдайте риск-менеджмент."
+        f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ (DYOR) и соблюдайте риск-менеджмент.\n\n"
+        f"🎁 <b>Готов попробовать?</b>\n"
+        f"Нажми кнопку ниже, чтобы активировать 3 дня бесплатного доступа! 👇"
     )
-    # ИСПРАВЛЕНО: answer вместо edit_text
-    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+    
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎁 Активировать триал (3 дня)", callback_data="activate_trial")],
+        [InlineKeyboardButton(text="🔙 Назад к приветствию", callback_data="back_to_menu")]
+    ])
+    
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=keyboard)
     await callback.answer()
 
 @dp.callback_query(F.data == "back_to_menu")
 async def cb_back_to_menu(callback: CallbackQuery):
-    text = (
-        f"📱 <b>Главное меню</b>\n\n"
-        f"Используйте кнопки ниже для навигации."
-    )
-    # ИСПРАВЛЕНО: answer вместо edit_text
-    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+    user_id = callback.from_user.id
+    sub_status = check_subscription(user_id)
+    
+    if sub_status['status'] in ['trial', 'premium']:
+        if sub_status['status'] == 'trial':
+            text = (
+                f" <b>С возвращением!</b>\n\n"
+                f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
+                f"💎 <b>Реферальная программа</b>\n"
+                f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
+                f"Используйте меню ниже для управления подпиской."
+            )
+        else:
+            text = (
+                f"✅ <b>Подписка активна!</b>\n\n"
+                f"📆 Осталось дней: {sub_status['days_left']}\n\n"
+                f"💎 <b>Реферальная программа</b>\n"
+                f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
+                f"Используйте меню ниже для управления подпиской."
+            )
+    else:
+        text = (
+            f" <b>Привет! Я Limit Trading Bot</b>\n\n"
+            f"Инструмент для поиска точек входа по техническим индикаторам.\n\n"
+            f"📊 <b>Как работает бот:</b>\n"
+            f"• Сканирую 45+ монет каждые 15 минут\n"
+            f"• Нахожу сигналы LONG и SHORT по EMA/MA\n"
+            f"• Присылаю готовую сделку: вход, стоп, тейк\n"
+            f"• Отслеживаю каждую сделку до закрытия\n\n"
+            f"📈 <b>Результаты:</b>\n"
+            f"• Соотношение риск/прибыль: 1:3\n"
+            f"• Стоп-лосс: 15%, Тейк: 5% (без учета плеча)\n\n"
+            f"💎 <b>Реферальная программа</b>\n"
+            f"Приглашай друзей — получай 50% от их подписки.\n\n"
+            f"️ <b>Дисклеймер:</b>\n"
+            f"Сигналы бота не являются финансовой рекомендацией (NFA). Торговля криптовалютами сопряжена с высокими рисками. Вы несете полную ответственность за свои торговые решения.\n\n"
+            f"Выбери, что хочешь сделать:"
+        )
+    
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_welcome_buttons())
     await callback.answer()
 
 # ================= ОБРАБОТЧИКИ ГЛАВНОГО МЕНЮ =================
@@ -211,14 +259,30 @@ async def cmd_status(message: Message):
     user_id = message.from_user.id
     sub_status = check_subscription(user_id)
     
-    if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+    if sub_status['status'] == 'none' or sub_status['status'] == 'expired':
+        text = (
+            f"📊 <b>Ваш статус</b>\n\n"
+            f"⚠️ У вас нет активной подписки.\n\n"
+            f"🎁 <b>Что делать?</b>\n"
+            f"1️⃣ Активируй <b>3 дня бесплатного триала</b>\n"
+            f"2️⃣ Или выбери платный тариф\n\n"
+            f"Жми кнопку ниже, чтобы начать! 👇"
+        )
+        
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎁 Активировать триал (3 дня)", callback_data="activate_trial")],
+            [InlineKeyboardButton(text="💳 Посмотреть тарифы", callback_data="show_tariffs")]
+        ])
+        
+        await message.answer(text, parse_mode='HTML', reply_markup=keyboard)
+        
+    elif sub_status['status'] == 'trial':
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+        
     elif sub_status['status'] == 'premium':
         text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
-    else:
-        text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
-        
-    await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+        await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
 @dp.message(F.text == "👥 Рефералы")
 async def cmd_referral(message: Message):
@@ -274,11 +338,11 @@ async def cmd_how_it_works(message: Message):
         f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
-        f"📊 <b>Шаг 2: Технический анализ</b>\n"
+        f" <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние, которые показывают тренд и точки разворота.\n\n"
         f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
         f"Когда цена отклоняется от скользящих не более чем на 5%, бот входит в сделку с опережением 0.04% — то есть раньше толпы.\n\n"
-        f"🛡️ <b>Шаг 4: Управление рисками</b>\n"
+        f"️ <b>Шаг 4: Управление рисками</b>\n"
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
         f"• Тейк-профит: 5% без учета плеча (фиксирует прибыль)\n"
         f"• Соотношение риск/прибыль: 1:3\n\n"
@@ -318,7 +382,7 @@ async def cb_pay_direct(callback: CallbackQuery):
     plan = callback.data.replace("pay_direct_", "")
     user_id = callback.from_user.id
     
-    await callback.message.edit_text("⏳ <b>Создаю адрес...</b>", parse_mode='HTML')
+    await callback.message.edit_text(" <b>Создаю адрес...</b>", parse_mode='HTML')
     await callback.answer()
     
     result = create_payment(user_id, plan)
@@ -343,7 +407,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
     plan = callback.data.replace("pay_invoice_", "")
     user_id = callback.from_user.id
     
-    await callback.message.edit_text("⏳ <b>Создаю ссылку...</b>", parse_mode='HTML')
+    await callback.message.edit_text(" <b>Создаю ссылку...</b>", parse_mode='HTML')
     await callback.answer()
     
     result = create_invoice(user_id, plan)
@@ -353,7 +417,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
         return
     
     text = (
-        f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
+        f" <b>Безопасная оплата через NOWPayments</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: {PRICES[plan]}$\n\n"
         f"NOWPayments — официальный платёжный шлюз для криптовалют.\n"
@@ -372,7 +436,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
 async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
-    text = f"📊 <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
+    text = f"📊 <b>Статистика</b>\n\n Всего: {stats['total']}\n Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
@@ -450,9 +514,9 @@ async def cmd_start_contest(message: Message):
         f"• Друг должен <b>оплатить подписку</b> (триал не считается)\n"
         f"• Участник с наибольшим количеством оплат получает <b>50$ на счет биржи</b>\n\n"
         f"⏰ <b>Срок:</b> до конца текущего месяца\n\n"
-        f"🔗 <b>Ваша ссылка:</b>\n"
-        f"Нажмите кнопку <b>'👥 Рефералы'</b> в меню ниже\n\n"
-        f"Удачи! 🚀"
+        f" <b>Ваша ссылка:</b>\n"
+        f"Нажмите кнопку <b>' Рефералы'</b> в меню ниже\n\n"
+        f"Удачи! "
     )
     
     all_users = get_all_users_for_notify()
@@ -497,7 +561,7 @@ async def cmd_announce_winner(message: Message):
         f"Поздравляем победителя!\n\n"
         f"🥇 <b>Победитель:</b> {winner}\n\n"
         f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
-        f"📩 <b>Для получения выигрыша:</b>\n"
+        f" <b>Для получения выигрыша:</b>\n"
         f"Напишите администратору канала "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
         f"Спасибо всем участникам! Следите за новыми конкурсами! 🚀"
