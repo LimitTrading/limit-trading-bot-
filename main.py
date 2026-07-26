@@ -72,13 +72,13 @@ async def cmd_start(message: Message):
         text = (
             f"👑 <b>Панель администратора</b>\n\n"
             f"Вы владелец бота Limit Trading.\n\n"
-            f" Команды:\n"
+            f"📋 Команды:\n"
             f"/admin_stats — статистика\n"
             f"/admin_add user_id days — добавить подписку\n"
             f"/admin_remove user_id — удалить подписку\n"
-            f"/admin_notify &lt;текст&gt; — рассылка всем\n"
+            f"/admin_notify <текст> — рассылка всем\n"
             f"/start_contest — запустить конкурс\n"
-            f"/announce_winner &lt;ник&gt; — объявить победителя\n\n"
+            f"/announce_winner <ник> — объявить победителя\n\n"
             f"Используйте кнопки меню для навигации."
         )
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
@@ -98,7 +98,7 @@ async def cmd_start(message: Message):
         else:
             text = (
                 f"✅ <b>Подписка активна!</b>\n\n"
-                f" Осталось дней: {sub_status['days_left']}\n\n"
+                f"📆 Осталось дней: {sub_status['days_left']}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
@@ -119,11 +119,13 @@ async def cmd_start(message: Message):
         f"• Стоп-лосс: 15%, Тейк: 5% (без учета плеча)\n\n"
         f"💎 <b>Реферальная программа</b>\n"
         f"Приглашай друзей — получай 50% от их подписки.\n\n"
-        f"️ <b>Дисклеймер:</b>\n"
+        f"⚠️ <b>Дисклеймер:</b>\n"
         f"Сигналы бота не являются финансовой рекомендацией (NFA). Торговля криптовалютами сопряжена с высокими рисками. Вы несете полную ответственность за свои торговые решения.\n\n"
         f"Выбери, что хочешь сделать:"
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_welcome_buttons())
+
+# ================= INLINE КНОПКИ ПРИВЕТСТВИЯ =================
 
 @dp.callback_query(F.data == "activate_trial")
 async def cb_activate_trial(callback: CallbackQuery):
@@ -131,7 +133,8 @@ async def cb_activate_trial(callback: CallbackQuery):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] in ['trial', 'premium']:
-        await callback.message.edit_text("⚠️ У вас уже активна подписка или триал.", reply_markup=get_main_menu())
+        # ИСПРАВЛЕНО: используем answer вместо edit_text для ReplyKeyboardMarkup
+        await callback.message.answer("⚠️ У вас уже активна подписка или триал.", reply_markup=get_main_menu())
         await callback.answer()
         return
     
@@ -142,7 +145,7 @@ async def cb_activate_trial(callback: CallbackQuery):
         f"⏳ До конца триала: 72 ч.\n\n"
         f"Используйте меню ниже для управления подпиской."
     )
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_main_menu())
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
     await callback.answer()
 
 @dp.callback_query(F.data == "show_tariffs")
@@ -159,7 +162,7 @@ async def cb_show_tariffs(callback: CallbackQuery):
         f"✅ Мгновенное подтверждение\n"
         f"✅ Поддержка всех популярных криптовалют\n"
         f"✅ Полная безопасность транзакций\n\n"
-        f" Хотите оплатить картой в рублях?\n"
+        f"💳 Хотите оплатить картой в рублях?\n"
         f"Напишите администратору: "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>"
     )
@@ -172,9 +175,9 @@ async def cb_how_it_works(callback: CallbackQuery):
         f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
         f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням.\n\n"
-        f" <b>Шаг 2: Технический анализ</b>\n"
+        f"📊 <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние, которые показывают тренд и точки разворота.\n\n"
-        f" <b>Шаг 3: Поиск точки входа</b>\n"
+        f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
         f"Когда цена отклоняется от скользящих не более чем на 5%, бот входит в сделку с опережением 0.04% — то есть раньше толпы.\n\n"
         f"🛡️ <b>Шаг 4: Управление рисками</b>\n"
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
@@ -187,7 +190,8 @@ async def cb_how_it_works(callback: CallbackQuery):
         f"⚠️ <b>Важно:</b>\n"
         f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ (DYOR) и соблюдайте риск-менеджмент."
     )
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_main_menu())
+    # ИСПРАВЛЕНО: answer вместо edit_text
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
     await callback.answer()
 
 @dp.callback_query(F.data == "back_to_menu")
@@ -196,8 +200,11 @@ async def cb_back_to_menu(callback: CallbackQuery):
         f"📱 <b>Главное меню</b>\n\n"
         f"Используйте кнопки ниже для навигации."
     )
-    await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_main_menu())
+    # ИСПРАВЛЕНО: answer вместо edit_text
+    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
     await callback.answer()
+
+# ================= ОБРАБОТЧИКИ ГЛАВНОГО МЕНЮ =================
 
 @dp.message(F.text == "📊 Мой статус")
 async def cmd_status(message: Message):
@@ -205,9 +212,9 @@ async def cmd_status(message: Message):
     sub_status = check_subscription(user_id)
     
     if sub_status['status'] == 'trial':
-        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
+        text = f"📊 <b>Статус: ТРИАЛ</b>\n\n⏳ Осталось: {int(sub_status['hours_left'])} ч.\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y %H:%M')}"
     elif sub_status['status'] == 'premium':
-        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
+        text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
     else:
         text = "📊 <b>Ваш статус</b>\n\n⚠️ Подписка не активна."
         
@@ -275,7 +282,7 @@ async def cmd_how_it_works(message: Message):
         f"• Стоп-лосс: 15% без учета плеча (ограничивает убытки)\n"
         f"• Тейк-профит: 5% без учета плеча (фиксирует прибыль)\n"
         f"• Соотношение риск/прибыль: 1:3\n\n"
-        f" <b>Шаг 5: Уведомления</b>\n"
+        f"📡 <b>Шаг 5: Уведомления</b>\n"
         f"Ты получаешь сигнал в личку: направление (LONG/SHORT), цена входа, стоп и тейк.\n\n"
         f"🔔 <b>Шаг 6: Мониторинг</b>\n"
         f"Бот следит за сделкой каждые 2 минуты и присылает уведомление, когда сработает TP или SL.\n\n"
@@ -283,6 +290,8 @@ async def cmd_how_it_works(message: Message):
         f"Сигналы бота не являются финансовой рекомендацией. Торговля криптовалютами сопряжена с высокими рисками. Всегда проводите собственный анализ (DYOR) и соблюдайте риск-менеджмент."
     )
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+
+# ================= INLINE КНОПКИ ОПЛАТЫ =================
 
 @dp.callback_query(F.data.startswith("tariff_"))
 async def cb_select_tariff(callback: CallbackQuery):
@@ -344,7 +353,7 @@ async def cb_pay_invoice(callback: CallbackQuery):
         return
     
     text = (
-        f" <b>Безопасная оплата через NOWPayments</b>\n\n"
+        f"🔒 <b>Безопасная оплата через NOWPayments</b>\n\n"
         f"Тариф: {NAMES[plan]}\n"
         f"Сумма: {PRICES[plan]}$\n\n"
         f"NOWPayments — официальный платёжный шлюз для криптовалют.\n"
@@ -357,11 +366,13 @@ async def cb_pay_invoice(callback: CallbackQuery):
     )
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_payment_url_buttons(result['invoice_url']), disable_web_page_preview=True)
 
+# ================= АДМИН =================
+
 @dp.message(Command("admin_stats"))
 async def cmd_admin_stats(message: Message):
     if message.from_user.id != ADMIN_ID: return
     stats = get_bot_stats()
-    text = f" <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
+    text = f"📊 <b>Статистика</b>\n\n👥 Всего: {stats['total']}\n🔥 Триалы: {stats['trial']}\n💎 Premium: {stats['premium']}"
     await message.answer(text, parse_mode='HTML')
 
 @dp.message(Command("admin_add"))
@@ -486,7 +497,7 @@ async def cmd_announce_winner(message: Message):
         f"Поздравляем победителя!\n\n"
         f"🥇 <b>Победитель:</b> {winner}\n\n"
         f"Вы выиграли <b>50$ на счет биржи</b>!\n\n"
-        f" <b>Для получения выигрыша:</b>\n"
+        f"📩 <b>Для получения выигрыша:</b>\n"
         f"Напишите администратору канала "
         f"<a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
         f"Спасибо всем участникам! Следите за новыми конкурсами! 🚀"
