@@ -199,7 +199,7 @@ async def cb_back_to_menu(callback: CallbackQuery):
     await callback.message.edit_text(text, parse_mode='HTML', reply_markup=get_main_menu())
     await callback.answer()
 
-@dp.message(F.text == " Мой статус")
+@dp.message(F.text == "📊 Мой статус")
 async def cmd_status(message: Message):
     user_id = message.from_user.id
     sub_status = check_subscription(user_id)
@@ -220,7 +220,7 @@ async def cmd_referral(message: Message):
     
     text = (
         f"👥 <b>Реферальная программа</b>\n\n"
-        f" <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
+        f"🔗 <b>Ваша персональная ссылка:</b>\n<code>{ref_link}</code>\n\n"
         f"💰 <b>Бонусная система</b>\n"
         f"При оплате подписки вашим рефералом вы получаете 50% от стоимости его тарифа.\n\n"
         f"🏆 <b>Ежемесячный конкурс</b>\n"
@@ -236,7 +236,7 @@ async def cmd_leaderboard(message: Message):
         text = "🏆 <b>Топ рефереров</b>\n\n🚀 Пока пусто. Стань первым!"
     else:
         text = "🏆 <b>Топ рефереров</b>\n\n"
-        medals = ["", "🥈", "🥉", "4️⃣", "5️"]
+        medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
         for i, user in enumerate(top_users):
             text += f"{medals[i]} User {user['user_id']} — {user['count']} оплат\n"
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
@@ -247,7 +247,7 @@ async def cmd_tariffs(message: Message):
         f"💳 <b>Выберите тариф</b>\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"💳 <b>1 месяц</b> — 20$\n\n"
-        f" <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
+        f"💳 <b>6 месяцев</b> — 90$ <i>(Выгода 30$)</i>\n\n"
         f"💳 <b>12 месяцев</b> — 200$ <i>(Выгода 40$)</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n\n"
         f"🔒 <b>Безопасная оплата через NOWPayments</b>\n"
