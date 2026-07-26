@@ -40,7 +40,7 @@ def get_payment_choice_buttons(plan: str):
     """Кнопки выбора способа оплаты"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📋 Получить адрес для перевода", callback_data=f"pay_direct_{plan}")],
-        [InlineKeyboardButton(text=" Перейти к оплате на сайте", callback_data=f"pay_invoice_{plan}")],
+        [InlineKeyboardButton(text="🌐 Перейти к оплате на сайте", callback_data=f"pay_invoice_{plan}")],
         [InlineKeyboardButton(text="🔙 Назад к тарифам", callback_data="back_to_tariffs")]
     ])
     return keyboard
@@ -49,7 +49,7 @@ def get_payment_choice_buttons(plan: str):
 def get_payment_url_buttons(invoice_url: str):
     """Кнопка с ссылкой на оплату + назад"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=" Перейти к оплате", url=invoice_url)],
+        [InlineKeyboardButton(text="💳 Перейти к оплате", url=invoice_url)],
         [InlineKeyboardButton(text="🔙 Назад к тарифам", callback_data="back_to_tariffs")]
     ])
     return keyboard
@@ -58,7 +58,7 @@ def get_payment_url_buttons(invoice_url: str):
 def get_back_to_tariffs():
     """Просто кнопка назад к тарифам"""
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=" Назад к тарифам", callback_data="back_to_tariffs")]
+        [InlineKeyboardButton(text="🔙Назад к тарифам", callback_data="back_to_tariffs")]
     ])
     return keyboard
 
