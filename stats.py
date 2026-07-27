@@ -1,4 +1,4 @@
-import json
+чimport json
 import os
 
 STATS_FILE = "trading_stats.json"
@@ -68,7 +68,7 @@ def format_stats_message():
     
     text = (
         f"📊 <b>Статистика Limit Trading Bot</b>\n\n"
-        f"📈 <b>Отправлено сигналов:</b> {stats['total_signals']}\n"
+        f" <b>Отправлено сигналов:</b> {stats['total_signals']}\n"
         f"🏆 <b>Закрыто по Тейку:</b> {stats['wins']}\n"
         f"🛑 <b>Закрыто по Стопу:</b> {stats['losses']}\n"
         f"📊 <b>Винрейт:</b> {win_rate:.1f}%\n"
