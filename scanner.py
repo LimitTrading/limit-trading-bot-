@@ -7,8 +7,9 @@ import random
 from datetime import datetime, timedelta
 from config import (
     FALLBACK_SYMBOLS, EMA_PERIODS, MA_PERIODS, MAX_DISTANCE_PERCENT,
-    FRONT_RUN_PERCENT, ATR_STOP_MULTIPLIER, ATR_TP_MULTIPLIER,
-    TP_MAX_DISTANCE_PERCENT, SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES
+    FRONT_RUN_PERCENT, STOP_PERCENT, TP_FIXED_PERCENT, 
+    TP_MAX_DISTANCE_PERCENT, TP_BUFFER_PERCENT, 
+    SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES
 )
 from stats import increment_total_signals, increment_active_trades, increment_wins, increment_losses
 
@@ -46,22 +47,18 @@ COINGECKO_TO_EXCHANGE = {
     'litecoin': 'LTC', 'bitcoin-cash': 'BCH', 'chainlink': 'LINK', 'uniswap': 'UNI',
 }
 
-# ================= 😴 СООБЩЕНИЯ ДЛЯ СНА =================
 SLEEP_MESSAGES = [
     "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
+    "🛑 Рынок сосет. До утра, бандиты.",
     "💤 Бот устал. Иду перезагружать мозги.",
 ]
 
-# ================= ☀️ СООБЩЕНИЯ ДЛЯ ПРОБУЖДЕНИЯ =================
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    " Проснулся, потянулся, проверил портфель. Пора делать деньги!",
+    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
     "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
 ]
 
-
-# ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -136,8 +133,6 @@ def get_market_multi(symbol, tf):
 def get_top_movers(count=25):
     return FALLBACK_SYMBOLS[:count]
 
-
-# ================= 🔥 PUMP & DUMP RADAR =================
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
@@ -227,8 +222,6 @@ def get_pump_dump_radar(count=10):
     losers = sorted([c for c in unique_coins if c['change'] < 0], key=lambda x: x['change'])[:count]
     return gainers, losers
 
-
-# ================= ИНДИКАТОРЫ =================
 def add_indicators(df):
     for p in EMA_PERIODS: df[f'ema_{p}'] = df['close'].ewm(span=p, adjust=False).mean()
     for p in MA_PERIODS: df[f'ma_{p}'] = df['close'].rolling(window=p).mean()
@@ -238,8 +231,6 @@ def add_indicators(df):
     df['atr'] = pd.concat([hl, hc, lc], axis=1).max(axis=1).rolling(window=14).mean()
     return df.dropna(subset=['close', 'open', 'high', 'low', 'volume'])
 
-
-# ================= ИСТОРИЯ И БЛОКИРОВКИ =================
 def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
@@ -300,17 +291,9 @@ def format_price(price):
     elif price < 1: return f"{price:.4f}"
     else: return f"{price:.2f}"
 
-
-# ================= 🔥 ПРОФЕССИОНАЛЬНЫЙ РАСЧЕТ TP/SL ПО ATR =================
+# ================= 🔥 ПРОВЕРЕННЫЙ РАСЧЕТ TP/SL =================
 def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
-    """
-    Профессиональный расчет стоп-лосса и тейк-профита по ATR и ближайшим EMA/MA.
-    Стоп = 1.5 × ATR (защита от рыночного шума)
-    Тейк = до ближайшей EMA/MA (если R:R ≥ 1:1.5) или 2.5 × ATR
-    """
     last = df.iloc[-1]
-    
-    # Собираем все уровни EMA и MA
     levels = {}
     for p in EMA_PERIODS:
         val = last[f'ema_{p}']
@@ -319,56 +302,43 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
         val = last[f'ma_{p}']
         if not pd.isna(val): levels[f'MA {p}'] = val
     
-    # СТОП-ЛОСС: 1.5 × ATR (динамический, адаптивный)
+    # ПРОВЕРЕННЫЙ СТОП 15%
     if direction == "SHORT":
-        sl = entry_price + (atr * ATR_STOP_MULTIPLIER)
+        sl = entry_price * (1 + STOP_PERCENT / 100)
     else:
-        sl = entry_price - (atr * ATR_STOP_MULTIPLIER)
+        sl = entry_price * (1 - STOP_PERCENT / 100)
     
-    # ТЕЙК-ПРОФИТ: приоритет на ближайшую EMA/MA
+    # ПРОВЕРЕННЫЙ ТЕЙК (5% или ближайшая EMA/MA)
     if direction == "SHORT":
         targets = [(n, v) for n, v in levels.items() if v < entry_price and n != best_level_name]
         if targets:
             targets.sort(key=lambda x: x[1], reverse=True)
             tp_name, tp_val = targets[0]
             distance_to_ma = abs(entry_price - tp_val) / entry_price * 100
-            
-            risk = abs(entry_price - sl)
-            reward = abs(entry_price - tp_val)
-            rr_ratio = reward / risk if risk > 0 else 0
-            
-            if rr_ratio >= 1.5 and distance_to_ma <= TP_MAX_DISTANCE_PERCENT:
-                tp = tp_val * (1 + 0.005)
+            if distance_to_ma <= TP_MAX_DISTANCE_PERCENT:
+                tp = tp_val * (1 + TP_BUFFER_PERCENT)
             else:
-                tp = entry_price - (atr * ATR_TP_MULTIPLIER)
+                tp = entry_price * (1 - TP_FIXED_PERCENT / 100)
         else:
-            tp = entry_price - (atr * ATR_TP_MULTIPLIER)
+            tp = entry_price * (1 - TP_FIXED_PERCENT / 100)
     else:
         targets = [(n, v) for n, v in levels.items() if v > entry_price and n != best_level_name]
         if targets:
             targets.sort(key=lambda x: x[1])
             tp_name, tp_val = targets[0]
             distance_to_ma = abs(tp_val - entry_price) / entry_price * 100
-            
-            risk = abs(entry_price - sl)
-            reward = abs(tp_val - entry_price)
-            rr_ratio = reward / risk if risk > 0 else 0
-            
-            if rr_ratio >= 1.5 and distance_to_ma <= TP_MAX_DISTANCE_PERCENT:
-                tp = tp_val * (1 - 0.005)
+            if distance_to_ma <= TP_MAX_DISTANCE_PERCENT:
+                tp = tp_val * (1 - TP_BUFFER_PERCENT)
             else:
-                tp = entry_price + (atr * ATR_TP_MULTIPLIER)
+                tp = entry_price * (1 + TP_FIXED_PERCENT / 100)
         else:
-            tp = entry_price + (atr * ATR_TP_MULTIPLIER)
+            tp = entry_price * (1 + TP_FIXED_PERCENT / 100)
     
     risk = abs(entry_price - sl)
     reward = abs(tp - entry_price)
     rr_ratio = reward / risk if risk > 0 else 0
-    
     return sl, tp, rr_ratio
 
-
-# ================= ПОИСК СИГНАЛА =================
 def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
     signal_key = f"{symbol}_{tf_api}"
@@ -432,16 +402,14 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
             f"🛡️ Стоп: ${format_price(sl)}\n"
-            f" Тейк: ${format_price(tp)}\n"
+            f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"⚠️ <i>Не является финансовой рекомендацией (DYOR)</i>"
+            f"⚠️ <i>Не является финансовой рекомендацией </i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
     }
 
-
-# ================= МОНИТОРИНГ СДЕЛОК (СИНХРОННЫЙ) =================
 def monitor_trades_loop(send_to_subscribers_func):
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -459,7 +427,6 @@ def monitor_trades_loop(send_to_subscribers_func):
                         if data.get("code") == 0 and data.get("data"): 
                             price = float(data["data"]["lastPrice"])
                     except: pass
-                        
                 elif source == "Gate":
                     try:
                         url = f"https://api.gateio.ws/api/v4/futures/usdt/tickers?contract={symbol}_USDT"
@@ -468,7 +435,6 @@ def monitor_trades_loop(send_to_subscribers_func):
                         if isinstance(data, list) and len(data) > 0: 
                             price = float(data[0].get('last', 0))
                     except: pass
-                        
                 elif source == "OKX":
                     try:
                         url = f"https://www.okx.com/api/v5/market/ticker?instId={symbol}-USDT-SWAP"
@@ -507,7 +473,7 @@ def monitor_trades_loop(send_to_subscribers_func):
                     # ✅ ОБНОВЛЯЕМ СТАТИСТИКУ (Win)
                     increment_wins()
                     
-                    msg = f" <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -543,8 +509,6 @@ def monitor_trades_loop(send_to_subscribers_func):
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
-
-# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (СИНХРОННЫЙ) =================
 def scanner_loop(send_to_subscribers_func):
     print("🚀 Сканер запущен")
     load_active_trades_from_file()
