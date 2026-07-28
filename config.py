@@ -16,16 +16,17 @@ SCAN_INTERVAL_MINUTES = 15
 MONITOR_INTERVAL_MINUTES = 2
 COMMAND_CHECK_INTERVAL = 3
 
-# Торговые параметры
+# Торговые параметры (ПРОВЕРЕННЫЕ)
 EMA_PERIODS = [7, 14, 28]
 MA_PERIODS = [20]
 MAX_DISTANCE_PERCENT = 5.0
 FRONT_RUN_PERCENT = 0.04
 
-# Профессиональный расчет стопов и тейков по ATR
-ATR_STOP_MULTIPLIER = 1.5   # Стоп = 1.5 × ATR (защита от шума)
-ATR_TP_MULTIPLIER = 2.5     # Тейк = 2.5 × ATR (если нет близкой EMA)
-TP_MAX_DISTANCE_PERCENT = 8.0  # Максимальное расстояние до EMA для тейка
+# Старые проверенные параметры TP/SL (дают 85% винрейт)
+STOP_PERCENT = 15.0
+TP_FIXED_PERCENT = 5.0
+TP_MAX_DISTANCE_PERCENT = 5.0
+TP_BUFFER_PERCENT = 0.005
 
 # Символы для сканирования
 FALLBACK_SYMBOLS = [
