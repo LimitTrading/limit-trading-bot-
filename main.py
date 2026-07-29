@@ -269,11 +269,10 @@ async def cmd_status(message: Message):
         text = f"📊 <b>Статус: PREMIUM</b>\n\n📆 Осталось дней: {sub_status['days_left']}\n📅 До: {sub_status['end_date'].strftime('%d.%m.%Y')}"
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
 
-@dp.message(F.text == " Статистика")
+@dp.message(F.text == "📈 Статистика")
 async def cmd_stats(message: Message):
     text = format_stats_message()
     await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
-
 # ✅ ИСПРАВЛЕННАЯ КНОПКА РЕФЕРАЛОВ (добавлен эмодзи 👥)
 @dp.message(F.text == "👥 Рефералы")
 async def cmd_referral(message: Message):
