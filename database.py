@@ -98,15 +98,35 @@ def activate_trial(user_id):
     conn.close()
 
 def add_subscription(user_id, days):
-    """Добавить подписку на указанное количество дней"""
+    """Добавить подписку и начислить 50% бонус рефереру"""
     conn = get_db_connection()
     cursor = conn.cursor()
+    
+    # 1. Добавляем подписку текущему пользователю
     end_date = datetime.now() + timedelta(days=days)
     cursor.execute('''
         INSERT INTO subscriptions (user_id, end_date, is_trial) 
         VALUES (%s, %s, FALSE)
-        ON CONFLICT (user_id) DO UPDATE SET end_date = %s, is_trial = FALSE
-    ''', (user_id, end_date, end_date))
+        ON CONFLICT (user_id) DO UPDATE SET end_date = subscriptions.end_date + INTERVAL '1 day' * %s, is_trial = FALSE
+    ''', (user_id, end_date, days))
+    
+    # 2. Проверяем, есть ли у пользователя реферер
+    cursor.execute('SELECT referred_by FROM users WHERE user_id = %s', (user_id,))
+    ref_row = cursor.fetchone()
+    
+    if ref_row and ref_row[0] is not None:
+        referrer_id = ref_row[0]
+        bonus_days = days / 2 # 50% от времени
+        
+        # Начисляем бонус рефереру
+        bonus_end_date = datetime.now() + timedelta(days=bonus_days)
+        cursor.execute('''
+            INSERT INTO subscriptions (user_id, end_date, is_trial) 
+            VALUES (%s, %s, FALSE)
+            ON CONFLICT (user_id) DO UPDATE SET end_date = subscriptions.end_date + INTERVAL '1 day' * %s, is_trial = FALSE
+        ''', (referrer_id, bonus_end_date, bonus_days))
+        print(f"✅ Начислен бонус {bonus_days} дней рефереру {referrer_id}")
+    
     conn.commit()
     conn.close()
     return end_date
@@ -138,13 +158,8 @@ def get_all_users_for_notify():
     return users
 
 def reset_referrals():
-    """Обнулить всех рефералов для честного старта конкурса"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute('UPDATE users SET referred_by = NULL WHERE referred_by IS NOT NULL')
-    conn.commit()
-    conn.close()
-    print("✅ Рефералы обнулены")
+    """Заглушка для конкурса (чтобы не ломать main.py)"""
+    pass
 
 def get_signals_today(user_id):
     """Получить количество сигналов, отправленных пользователю сегодня"""
@@ -180,13 +195,14 @@ def get_all_users():
     return users
 
 def get_top_referrers(limit=5):
-    """Получить топ рефереров"""
+    """Получить топ рефереров (считаем только ОПЛАЧЕННЫЕ подписки)"""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
         SELECT u.referred_by, COUNT(*) as count
         FROM users u
-        WHERE u.referred_by IS NOT NULL
+        JOIN subscriptions s ON u.user_id = s.user_id
+        WHERE u.referred_by IS NOT NULL AND s.is_trial = FALSE
         GROUP BY u.referred_by
         ORDER BY count DESC
         LIMIT %s
