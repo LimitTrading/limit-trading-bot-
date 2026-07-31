@@ -26,10 +26,10 @@ SENT_SIGNALS_FILE = "sent_signals.json"
 TG_BLOCK_FILE = "tg_block.json"
 
 ACTIVE_TRADES = {}
-SENT_SIGNALS = {} # Теперь это словарь {сигнал: время_отправки}
+SENT_SIGNALS = {}  # Теперь словарь {сигнал: timestamp}
 TG_BLOCKS = {}
 
-SIGNAL_EXPIRY_HOURS = 24 # Бот помнит сигнал 24 часа
+SIGNAL_EXPIRY_HOURS = 24  # Бот помнит сигнал 24 часа
 
 COINGECKO_TO_EXCHANGE = {
     'dogwifcoin': 'WIF', 'the-open-network': 'TON', 'hamster-kombat': 'HMSTR',
@@ -57,10 +57,11 @@ SLEEP_MESSAGES = [
 
 WAKE_MESSAGES = [
     "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    "🚀 Проснулся, потянулся, проверил портфель. Пора делать деньги!",
-    " Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
+    " Проснулся, потянулся, проверил портфель. Пора делать деньги!",
+    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
 ]
 
+# ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
     try:
         interval_map = {"1W": "1w", "1M": "1M"}
@@ -135,6 +136,7 @@ def get_market_multi(symbol, tf):
 def get_top_movers(count=25):
     return FALLBACK_SYMBOLS[:count]
 
+# ================= 🔥 PUMP & DUMP RADAR =================
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
@@ -224,6 +226,7 @@ def get_pump_dump_radar(count=10):
     losers = sorted([c for c in unique_coins if c['change'] < 0], key=lambda x: x['change'])[:count]
     return gainers, losers
 
+# ================= ИНДИКАТОРЫ =================
 def add_indicators(df):
     for p in EMA_PERIODS: df[f'ema_{p}'] = df['close'].ewm(span=p, adjust=False).mean()
     for p in MA_PERIODS: df[f'ma_{p}'] = df['close'].rolling(window=p).mean()
@@ -233,6 +236,7 @@ def add_indicators(df):
     df['atr'] = pd.concat([hl, hc, lc], axis=1).max(axis=1).rolling(window=14).mean()
     return df.dropna(subset=['close', 'open', 'high', 'low', 'volume'])
 
+# ================= ИСТОРИЯ И БЛОКИРОВКИ =================
 def load_history():
     if os.path.exists(HISTORY_FILE):
         try:
@@ -419,16 +423,16 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"️🛡️Стоп: ${format_price(sl)}\n"
+            f"️️🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"️⚠️ <i>Не является финансовой рекомендацией </i>"
+            f"️⚠️ <i>Не является финансовой рекомендацией</i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
     }
 
-# ================= МОНИТОРИНГ СДЕЛОК =================
+# ================= МОНИТОРИНГ СДЕЛОК (С ЗАМОРОЗКОЙ ПОСЛЕ ЗАКРЫТИЯ) =================
 def monitor_trades_loop(send_to_subscribers_func):
     print("🔍 Мониторинг сделок запущен")
     while True:
@@ -490,7 +494,11 @@ def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     increment_wins()
                     
-                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
+                    # ✅ ЗАМОРОЗКА: сбрасываем таймер на 24 часа после закрытия
+                    SENT_SIGNALS[f"{symbol}_{trade['timeframe_api']}_{trade['direction']}"] = time.time()
+                    save_sent_signals()
+                    
+                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n PnL: +{pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -508,7 +516,11 @@ def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     increment_losses()
                     
-                    msg = f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
+                    # ✅ ЗАМОРОЗКА: сбрасываем таймер на 24 часа после закрытия
+                    SENT_SIGNALS[f"{symbol}_{trade['timeframe_api']}_{trade['direction']}"] = time.time()
+                    save_sent_signals()
+                    
+                    msg = f" <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -530,7 +542,7 @@ def scanner_loop(send_to_subscribers_func):
     load_active_trades_from_file()
     load_sent_signals()
     load_tg_blocks()
-    print(f" Загружено {len(ACTIVE_TRADES)} активных сделок")
+    print(f"📂 Загружено {len(ACTIVE_TRADES)} активных сделок")
     
     last_night_mode = False
     
@@ -566,7 +578,7 @@ def scanner_loop(send_to_subscribers_func):
         regular_symbols = list(set(get_top_movers(25)))
         symbols = list(set(radar_symbols + regular_symbols))
         
-        print(f"📊 Сканирую {len(symbols)} монет")
+        print(f" Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
         print("📅 Сканирую Месяц...")
