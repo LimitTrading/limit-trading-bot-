@@ -411,7 +411,7 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
             f"️🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"⚠️ <i>Не является финансовой рекомендацией (DYOR)</i>"
+            f"⚠️ <i>Не является финансовой рекомендацией</i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
