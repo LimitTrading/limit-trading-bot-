@@ -26,10 +26,10 @@ SENT_SIGNALS_FILE = "sent_signals.json"
 TG_BLOCK_FILE = "tg_block.json"
 
 ACTIVE_TRADES = {}
-SENT_SIGNALS = {}  # Теперь словарь {сигнал: timestamp}
+SENT_SIGNALS = {}
 TG_BLOCKS = {}
 
-SIGNAL_EXPIRY_HOURS = 24  # Бот помнит сигнал 24 часа
+SIGNAL_EXPIRY_HOURS = 24
 
 COINGECKO_TO_EXCHANGE = {
     'dogwifcoin': 'WIF', 'the-open-network': 'TON', 'hamster-kombat': 'HMSTR',
@@ -48,18 +48,6 @@ COINGECKO_TO_EXCHANGE = {
     'binancecoin': 'BNB', 'ethereum': 'ETH', 'bitcoin': 'BTC', 'ripple': 'XRP',
     'litecoin': 'LTC', 'bitcoin-cash': 'BCH', 'chainlink': 'LINK', 'uniswap': 'UNI',
 }
-
-SLEEP_MESSAGES = [
-    "😴 Всё, заебался я этот рынок сканировать. Иду спать!",
-    "🛑 Рынок сосет, и я сосу. До утра, бандиты.",
-    "💤 Бот устал. Иду перезагружать мозги.",
-]
-
-WAKE_MESSAGES = [
-    "☀️ Доброе утро, жертвы рынка! Бот выспался и готов отбирать ваши деньги.",
-    " Проснулся, потянулся, проверил портфель. Пора делать деньги!",
-    "📈 Рынок открыл жопу, а я открыл глаза. Погнали сканировать!",
-]
 
 # ================= 🔥 ФУНКЦИИ БИРЖ =================
 def get_bingx(symbol, interval):
@@ -136,7 +124,7 @@ def get_market_multi(symbol, tf):
 def get_top_movers(count=25):
     return FALLBACK_SYMBOLS[:count]
 
-# ================= 🔥 PUMP & DUMP RADAR =================
+# ================= 🔥 PUMP & DUMP RADAR (ОБЪЕМ 250K) =================
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
@@ -149,7 +137,7 @@ def get_pump_dump_radar(count=10):
                     if sym.endswith('USDT'): sym = sym.replace('USDT', '')
                     change = float(item.get('priceChangePercent', 0))
                     vol = float(item.get('quoteVolume', 0))
-                    if vol > 500_000:
+                    if vol > 250_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
                 if coins: return coins
         except: pass
@@ -168,7 +156,7 @@ def get_pump_dump_radar(count=10):
                     else: continue
                     change = float(item.get('change_percentage', 0))
                     vol = float(item.get('quote_volume', 0))
-                    if vol > 500_000:
+                    if vol > 250_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
                 if coins: return coins
         except: pass
@@ -197,7 +185,7 @@ def get_pump_dump_radar(count=10):
                 change = item.get('price_change_percentage_24h', 0)
                 vol = item.get('total_volume', 0)
                 if sym and change is not None and vol is not None and sym not in ['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD']:
-                    if vol > 500_000: 
+                    if vol > 250_000: 
                         coins.append({'symbol': sym, 'change': float(change), 'volume': float(vol)})
             seen = set()
             unique_coins = []
@@ -263,7 +251,6 @@ def save_sent_signals():
         json.dump({'signals': SENT_SIGNALS}, f)
 
 def has_sent_signal_for_symbol(symbol):
-    """Проверяет, давали ли мы сигнал по этой монете за последние 24 часа"""
     current_time = time.time()
     for signal_key, timestamp in SENT_SIGNALS.items():
         if signal_key.startswith(f"{symbol}_") and (current_time - timestamp) < (SIGNAL_EXPIRY_HOURS * 3600):
@@ -271,7 +258,6 @@ def has_sent_signal_for_symbol(symbol):
     return False
 
 def clean_old_signals():
-    """Удаляет из памяти сигналы, которым больше 24 часов"""
     current_time = time.time()
     keys_to_remove = [k for k, v in SENT_SIGNALS.items() if (current_time - v) >= (SIGNAL_EXPIRY_HOURS * 3600)]
     for k in keys_to_remove:
@@ -412,7 +398,6 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     history.append(trade_data)
     save_history(history)
 
-    # ✅ Запоминаем сигнал с текущим временем (на 24 часа)
     SENT_SIGNALS[f"{symbol}_{tf_api}_{direction}"] = time.time()
     save_sent_signals()
 
@@ -423,10 +408,10 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"️️🛡️ Стоп: ${format_price(sl)}\n"
+            f"️🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"️⚠️ <i>Не является финансовой рекомендацией</i>"
+            f"⚠️ <i>Не является финансовой рекомендацией (DYOR)</i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
@@ -494,11 +479,10 @@ def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_tp', 'result': 'win', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     increment_wins()
                     
-                    # ✅ ЗАМОРОЗКА: сбрасываем таймер на 24 часа после закрытия
                     SENT_SIGNALS[f"{symbol}_{trade['timeframe_api']}_{trade['direction']}"] = time.time()
                     save_sent_signals()
                     
-                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n PnL: +{pnl:.1f}%"
+                    msg = f"🏆 <b>Сработал Тейк: {trade['symbol']} ({trade['timeframe_display']})</b>\n💰 PnL: +{pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -516,11 +500,10 @@ def monitor_trades_loop(send_to_subscribers_func):
                     trade.update({'status': 'hit_sl', 'result': 'loss', 'pnl_percent': round(pnl, 2), 'closed_at': datetime.now().isoformat()})
                     increment_losses()
                     
-                    # ✅ ЗАМОРОЗКА: сбрасываем таймер на 24 часа после закрытия
                     SENT_SIGNALS[f"{symbol}_{trade['timeframe_api']}_{trade['direction']}"] = time.time()
                     save_sent_signals()
                     
-                    msg = f" <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
+                    msg = f"🛑 <b>Сработал Стоп: {trade['symbol']} ({trade['timeframe_display']})</b>\n💸 PnL: {pnl:.1f}%"
                     send_to_subscribers_func(msg)
                     
                     del ACTIVE_TRADES[signal_key]
@@ -536,34 +519,18 @@ def monitor_trades_loop(send_to_subscribers_func):
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
-# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА =================
+# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (24/7) =================
 def scanner_loop(send_to_subscribers_func):
-    print("🚀 Сканер запущен")
+    print("🚀 Сканер запущен (режим 24/7)")
     load_active_trades_from_file()
     load_sent_signals()
     load_tg_blocks()
     print(f"📂 Загружено {len(ACTIVE_TRADES)} активных сделок")
     
-    last_night_mode = False
-    
     while True:
-        # Чистим старые сигналы в начале каждого цикла
         clean_old_signals()
         
         now = datetime.now()
-        msk_hour = (now.hour + 3) % 24
-        
-        if 0 <= msk_hour < 6:
-            if not last_night_mode:
-                send_to_subscribers_func(random.choice(SLEEP_MESSAGES))
-                last_night_mode = True
-            time.sleep(600)
-            continue
-        
-        if last_night_mode:
-            send_to_subscribers_func(random.choice(WAKE_MESSAGES))
-            last_night_mode = False
-        
         print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
         
         gainers, losers = get_pump_dump_radar(10)
