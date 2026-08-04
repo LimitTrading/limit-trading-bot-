@@ -124,7 +124,7 @@ def get_market_multi(symbol, tf):
 def get_top_movers(count=25):
     return FALLBACK_SYMBOLS[:count]
 
-# ================= 🔥 PUMP & DUMP RADAR (ОБЪЕМ 250K) =================
+# ================= 🔥 PUMP & DUMP RADAR (ОБЪЕМ 500K) =================
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
@@ -137,7 +137,7 @@ def get_pump_dump_radar(count=10):
                     if sym.endswith('USDT'): sym = sym.replace('USDT', '')
                     change = float(item.get('priceChangePercent', 0))
                     vol = float(item.get('quoteVolume', 0))
-                    if vol > 250_000:
+                    if vol > 500_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
                 if coins: return coins
         except: pass
@@ -156,7 +156,7 @@ def get_pump_dump_radar(count=10):
                     else: continue
                     change = float(item.get('change_percentage', 0))
                     vol = float(item.get('quote_volume', 0))
-                    if vol > 250_000:
+                    if vol > 500_000:
                         coins.append({'symbol': sym, 'change': change, 'volume': vol})
                 if coins: return coins
         except: pass
@@ -185,7 +185,7 @@ def get_pump_dump_radar(count=10):
                 change = item.get('price_change_percentage_24h', 0)
                 vol = item.get('total_volume', 0)
                 if sym and change is not None and vol is not None and sym not in ['USDT', 'USDC', 'DAI', 'TUSD', 'FDUSD']:
-                    if vol > 250_000: 
+                    if vol > 500_000: 
                         coins.append({'symbol': sym, 'change': float(change), 'volume': float(vol)})
             seen = set()
             unique_coins = []
@@ -408,10 +408,10 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
         'message': (
             f"{arrow} <b>{direction}: {symbol} ({tf_display})</b>{radar_tag}\n"
             f"📍 {entry_text}\n"
-            f"️🛡️ Стоп: ${format_price(sl)}\n"
+            f"🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"⚠️ <i>Не является финансовой рекомендацией</i>"
+            f"⚠️ <i>Не является финансовой рекомендацией </i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
@@ -545,7 +545,7 @@ def scanner_loop(send_to_subscribers_func):
         regular_symbols = list(set(get_top_movers(25)))
         symbols = list(set(radar_symbols + regular_symbols))
         
-        print(f" Сканирую {len(symbols)} монет")
+        print(f"📊 Сканирую {len(symbols)} монет")
         
         monthly_directions = {}
         print("📅 Сканирую Месяц...")
