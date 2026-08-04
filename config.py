@@ -7,11 +7,12 @@ ADMIN_ID = int(os.environ.get('ADMIN_ID', '0'))
 # ================= DATABASE =================
 DATABASE_URL = os.environ.get('DATABASE_URL', '')
 
-# ================= NOWPAYMENTS =================
-NOWPAY_API_KEY = os.environ.get('NOWPAY_API_KEY', '')
-NOWPAY_API_SECRET = os.environ.get('NOWPAY_API_SECRET', '')
+# ================= NOWPAYMENTS (имена как в Railway) =================
+NOWPAYMENTS_API_KEY = os.environ.get('NOWPAYMENTS_API_KEY', '')
+IPN_SECRET_KEY = os.environ.get('IPN_SECRET_KEY', '')
+WEBHOOK_URL = os.environ.get('WEBHOOK_URL', '')
 
-# ================= 💰 ТАРИФЫ (НОВЫЕ ЦЕНЫ) =================
+# ================= 💰 ТАРИФЫ =================
 PRICES = {
     "1m": 20,
     "6m": 100,
