@@ -5,6 +5,8 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 import requests
+import json
+import os
 
 from config import (
     TG_BOT_TOKEN, ADMIN_ID,
@@ -31,6 +33,44 @@ bot = Bot(token=TG_BOT_TOKEN)
 dp = Dispatcher()
 
 BOT_USERNAME = "limit_trading_signals_bot"
+
+# ================= 💾 ПАПКА ДЛЯ ДАННЫХ (VOLUME) =================
+DATA_DIR = os.environ.get('DATA_DIR', '.')
+
+def get_active_trades_summary():
+    """Получить информацию об активных сделках для приветствия"""
+    history_file = os.path.join(DATA_DIR, "trades_history.json")
+    if not os.path.exists(history_file):
+        return "⚡ Бот работает в режиме 24/7 и следит за рынком."
+    
+    try:
+        with open(history_file, 'r', encoding='utf-8') as f:
+            history = json.load(f)
+        
+        active_trades = [t for t in history if t.get('status') == 'active']
+        
+        if not active_trades:
+            return "⚡ Бот работает в режиме 24/7 и следит за рынком."
+        
+        summary = f"⚡ <b>Сейчас в работе: {len(active_trades)} сделок</b>\n\n"
+        summary += "<b>Некоторые активные позиции:</b>\n"
+        
+        # Показываем до 5 последних сделок
+        for trade in active_trades[:5]:
+            symbol = trade.get('symbol', '???')
+            direction = trade.get('direction', '???')
+            timeframe = trade.get('timeframe_display', '???')
+            arrow = "🟢" if direction == "LONG" else "🔴"
+            summary += f"{arrow} {direction}: {symbol} ({timeframe})\n"
+        
+        summary += f"\n📊 Бот следит за каждой сделкой каждые 2 минуты.\n"
+        summary += f"Как только цена дойдёт до тейка или стопа — получишь уведомление."
+        
+        return summary
+    
+    except Exception as e:
+        logger.error(f"Error reading trades history: {e}")
+        return "⚡ Бот работает в режиме 24/7 и следит за рынком."
 
 def send_to_subscribers_sync(message: str):
     subscribers = get_all_subscribers()
@@ -59,6 +99,28 @@ async def send_to_subscribers(message: str):
             await bot.send_message(user_id, message, parse_mode='HTML', disable_web_page_preview=True)
         except Exception as e:
             logger.error(f"Send error {user_id}: {e}")
+
+async def send_subscription_welcome(user_id: int):
+    """Отправить приветственное сообщение после активации подписки/триала"""
+    try:
+        active_summary = get_active_trades_summary()
+        
+        text = (
+            f"🎉 <b>Добро пожаловать в Limit Trading!</b>\n\n"
+            f"{active_summary}\n\n"
+            f"📊 <b>Как это работает:</b>\n"
+            f"• Бот сканирует 97 монет каждые 15 минут\n"
+            f"• Входит в сделку только у уровней EMA/MA\n"
+            f"• Сигналы приходят 3-5 раз в день\n\n"
+            f"⚠️ <b>Важно:</b>\n"
+            f"Стратегия работает на недельных и месячных уровнях — это не минутный скальпинг. "
+            f"Когда монета подойдёт к уровню, ты получишь сигнал с точкой входа, стопом и тейком.\n\n"
+            f"Ты в потоке! 🚀"
+        )
+        
+        await bot.send_message(user_id, text, parse_mode='HTML', disable_web_page_preview=True)
+    except Exception as e:
+        logger.error(f"Error sending welcome message: {e}")
 
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
@@ -89,17 +151,21 @@ async def cmd_start(message: Message):
     
     if sub_status['status'] in ['trial', 'premium']:
         if sub_status['status'] == 'trial':
+            active_summary = get_active_trades_summary()
             text = (
                 f"👋 <b>С возвращением!</b>\n\n"
                 f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
+                f"{active_summary}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
             )
         else:
+            active_summary = get_active_trades_summary()
             text = (
                 f"✅ <b>Подписка активна!</b>\n\n"
                 f"📆 Осталось дней: {sub_status['days_left']}\n\n"
+                f"{active_summary}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
@@ -107,11 +173,13 @@ async def cmd_start(message: Message):
         await message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
         return
     
+    active_summary = get_active_trades_summary()
     text = (
         f"👋 <b>Привет! Я Limit Trading Bot</b>\n\n"
         f"Профессиональный инструмент для поиска точек входа по EMA/MA на старших таймфреймах от создателя канала <a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
+        f"{active_summary}\n\n"
         f"📊 <b>Как работает стратегия:</b>\n"
-        f"• Сканирую 45+ монет каждые 15 минут\n"
+        f"• Сканирую 97 монет каждые 15 минут\n"
         f"• Вхожу в сделку только у уровней EMA/MA\n"
         f"• Автоматический мониторинг до закрытия\n\n"
         f"💎 <b>Реферальная программа</b>\n"
@@ -133,14 +201,12 @@ async def cb_activate_trial(callback: CallbackQuery):
         return
     
     activate_trial(user_id)
-    text = (
-        f"✅ <b>Триал активирован!</b>\n\n"
-        f"Вам доступны сигналы на 3 дня.\n\n"
-        f"⏳ До конца триала: 72 ч.\n\n"
-        f"Используйте меню ниже для управления подпиской."
-    )
-    await callback.message.answer(text, parse_mode='HTML', reply_markup=get_main_menu())
+    
+    await callback.message.answer("✅ <b>Триал активирован!</b>", parse_mode='HTML')
     await callback.answer()
+    
+    # Отправляем живое приветствие с активными сделками
+    await send_subscription_welcome(user_id)
 
 @dp.callback_query(F.data == "show_tariffs")
 async def cb_show_tariffs(callback: CallbackQuery):
@@ -176,7 +242,7 @@ async def cb_how_it_works(callback: CallbackQuery):
     text = (
         f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
-        f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням EMA/MA.\n\n"
+        f"Каждые 15 минут бот проверяет 97 монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням EMA/MA.\n\n"
         f"📊 <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние для определения тренда и точек разворота.\n\n"
         f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
@@ -206,27 +272,33 @@ async def cb_back_to_menu(callback: CallbackQuery):
     
     if sub_status['status'] in ['trial', 'premium']:
         if sub_status['status'] == 'trial':
+            active_summary = get_active_trades_summary()
             text = (
                 f"👋 <b>С возвращением!</b>\n\n"
                 f"⏳ До конца триала: {int(sub_status['hours_left'])} ч.\n\n"
+                f"{active_summary}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
             )
         else:
+            active_summary = get_active_trades_summary()
             text = (
                 f"✅ <b>Подписка активна!</b>\n\n"
                 f"📆 Осталось дней: {sub_status['days_left']}\n\n"
+                f"{active_summary}\n\n"
                 f"💎 <b>Реферальная программа</b>\n"
                 f"Приглашайте друзей и получайте 50% от стоимости их подписки при первой оплате.\n\n"
                 f"Используйте меню ниже для управления подпиской."
             )
     else:
+        active_summary = get_active_trades_summary()
         text = (
             f"👋 <b>Привет! Я Limit Trading Bot</b>\n\n"
             f"Профессиональный инструмент для поиска точек входа по EMA/MA на старших таймфреймах от создателя канала <a href='https://t.me/LimitTrading'>Limit Trading</a>\n\n"
+            f"{active_summary}\n\n"
             f"📊 <b>Как работает стратегия:</b>\n"
-            f"• Сканирую 45+ монет каждые 15 минут\n"
+            f"• Сканирую 97 монет каждые 15 минут\n"
             f"• Вхожу в сделку только у уровней EMA/MA\n"
             f"• Автоматический мониторинг до закрытия\n\n"
             f"💎 <b>Реферальная программа</b>\n"
@@ -327,7 +399,7 @@ async def cmd_how_it_works(message: Message):
     text = (
         f"📖 <b>Как работает Limit Trading Bot</b>\n\n"
         f"🔍 <b>Шаг 1: Сканирование рынка</b>\n"
-        f"Каждые 15 минут бот проверяет 45+ монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням EMA/MA.\n\n"
+        f"Каждые 15 минут бот проверяет 97 монет на биржах BingX, Weex, Gate и OKX. Ищет те, где цена подошла к ключевым уровням EMA/MA.\n\n"
         f"📊 <b>Шаг 2: Технический анализ</b>\n"
         f"Бот использует скользящие средние для определения тренда и точек разворота.\n\n"
         f"🎯 <b>Шаг 3: Поиск точки входа</b>\n"
@@ -435,6 +507,9 @@ async def cmd_admin_add(message: Message):
         days = int(args[2])
         end_date = add_subscription(user_id, days)
         await message.answer(f"✅ Добавлено {days} дней. До: {end_date.strftime('%d.%m.%Y')}")
+        
+        # Отправляем пользователю приветственное сообщение
+        await send_subscription_welcome(user_id)
     except ValueError:
         await message.answer("Ошибка: нужны числа.")
 
