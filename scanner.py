@@ -23,9 +23,16 @@ HEADERS = {
 }
 REQUEST_TIMEOUT = 10
 
-HISTORY_FILE = "trades_history.json"
-SENT_SIGNALS_FILE = "sent_signals.json"
-TG_BLOCK_FILE = "tg_block.json"
+# ================= 💾 ПАПКА ДЛЯ ДАННЫХ (VOLUME) =================
+DATA_DIR = os.environ.get('DATA_DIR', '.')
+try:
+    os.makedirs(DATA_DIR, exist_ok=True)
+except Exception:
+    pass
+
+HISTORY_FILE = os.path.join(DATA_DIR, "trades_history.json")
+SENT_SIGNALS_FILE = os.path.join(DATA_DIR, "sent_signals.json")
+TG_BLOCK_FILE = os.path.join(DATA_DIR, "tg_block.json")
 
 ACTIVE_TRADES = {}
 SENT_SIGNALS = {}
@@ -365,7 +372,7 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     atr = last['atr']
     if pd.isna(price) or price == 0 or pd.isna(atr) or atr == 0: return None
 
-    # ✅ ATR-ФИЛЬТР: если недельный шум монеты больше нашего стопа — не торгуем
+    # ✅ ATR-ФИЛЬТР: если шум монеты больше нашего стопа — не торгуем
     if USE_VOLATILITY_FILTER:
         atr_percent = atr / price * 100
         if atr_percent > MAX_WEEKLY_ATR_PERCENT:
@@ -534,7 +541,7 @@ def monitor_trades_loop(send_to_subscribers_func):
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
-# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (24/7 + ФИЛЬТР ПАМПОВ) =================
+# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (24/7 + ВСЕ 79 МОНЕТ + ФИЛЬТРЫ) =================
 def scanner_loop(send_to_subscribers_func):
     print("🚀 Сканер запущен (режим 24/7)")
     load_active_trades_from_file()
@@ -557,7 +564,8 @@ def scanner_loop(send_to_subscribers_func):
         for i, l in enumerate(losers, 1):
             radar_dict[l['symbol']] = {'emoji': '📉', 'text': f'Топ падения #{i}'}
         
-        regular_symbols = list(set(get_top_movers(25)))
+        # ✅ ТЕПЕРЬ СКАНИРУЮТСЯ ВСЕ 79 МОНЕТ + РАДАР
+        regular_symbols = list(set(FALLBACK_SYMBOLS))
         symbols = list(set(radar_symbols + regular_symbols))
         
         print(f"📊 Сканирую {len(symbols)} монет")
