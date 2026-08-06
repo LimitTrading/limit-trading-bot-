@@ -9,7 +9,9 @@ from config import (
     FALLBACK_SYMBOLS, EMA_PERIODS, MA_PERIODS, MAX_DISTANCE_PERCENT,
     FRONT_RUN_PERCENT, STOP_PERCENT, TP_FIXED_PERCENT, 
     TP_MAX_DISTANCE_PERCENT, TP_BUFFER_PERCENT, 
-    SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES
+    SCAN_INTERVAL_MINUTES, MONITOR_INTERVAL_MINUTES,
+    USE_EVENT_FILTER, MAX_24H_CHANGE_PERCENT,
+    USE_VOLATILITY_FILTER, MAX_WEEKLY_ATR_PERCENT
 )
 from stats import increment_total_signals, increment_active_trades, increment_wins, increment_losses
 
@@ -124,7 +126,7 @@ def get_market_multi(symbol, tf):
 def get_top_movers(count=25):
     return FALLBACK_SYMBOLS[:count]
 
-# ================= 🔥 PUMP & DUMP RADAR (ОБЪЕМ 500K) =================
+# ================= 🔥 PUMP & DUMP RADAR (ОБЪЕМ 500K + КАРТА ИЗМЕНЕНИЙ 24Ч) =================
 def get_pump_dump_radar(count=10):
     def try_mexc_spot():
         try:
@@ -201,18 +203,25 @@ def get_pump_dump_radar(count=10):
     gate_coins = try_gate_spot() or []
     cg_coins = try_coingecko() or []
     all_coins = mexc_coins + gate_coins + cg_coins
+    
     if not all_coins:
         fallback_coins = [{'symbol': s, 'change': 0.0, 'volume': 1000000.0} for s in ["PEPE", "WIF", "BONK", "FLOKI", "DOGS", "HMSTR", "NOT", "POPCAT", "MYRO", "BOME", "MEME", "BRETT", "MOG", "TURBO", "NEIRO", "GOAT", "PNUT", "ACT"]]
-        return fallback_coins[:count], fallback_coins[:count]
+        change_map = {c['symbol']: c['change'] for c in fallback_coins}
+        return fallback_coins[:count], fallback_coins[:count], change_map
+    
     seen = set()
     unique_coins = []
     for c in all_coins:
         if c['symbol'] not in seen:
             seen.add(c['symbol'])
             unique_coins.append(c)
+    
+    # ✅ Карта изменений за 24ч по ВСЕМ монетам (для фильтра пампов)
+    change_map = {c['symbol']: c['change'] for c in unique_coins}
+    
     gainers = sorted([c for c in unique_coins if c['change'] > 0], key=lambda x: x['change'], reverse=True)[:count]
     losers = sorted([c for c in unique_coins if c['change'] < 0], key=lambda x: x['change'])[:count]
-    return gainers, losers
+    return gainers, losers, change_map
 
 # ================= ИНДИКАТОРЫ =================
 def add_indicators(df):
@@ -343,7 +352,7 @@ def calculate_tp_sl(df, entry_price, direction, atr, best_level_name):
     rr_ratio = reward / risk if risk > 0 else 0
     return sl, tp, rr_ratio
 
-# ================= ПОИСК СИГНАЛА =================
+# ================= ПОИСК СИГНАЛА (С ATR-ФИЛЬТРОМ) =================
 def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     if df is None or len(df) == 0: return None
     signal_key = f"{symbol}_{tf_api}"
@@ -355,6 +364,12 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
     price = last['close']
     atr = last['atr']
     if pd.isna(price) or price == 0 or pd.isna(atr) or atr == 0: return None
+
+    # ✅ ATR-ФИЛЬТР: если недельный шум монеты больше нашего стопа — не торгуем
+    if USE_VOLATILITY_FILTER:
+        atr_percent = atr / price * 100
+        if atr_percent > MAX_WEEKLY_ATR_PERCENT:
+            return None
 
     candidates = []
     for p in EMA_PERIODS:
@@ -411,7 +426,7 @@ def find_best_signal(df, symbol, tf_api, tf_display, source, radar_info=None):
             f"🛡️ Стоп: ${format_price(sl)}\n"
             f"🎯 Тейк: ${format_price(tp)}\n"
             f"📊 R:R: 1:{rr_ratio:.2f}\n\n"
-            f"⚠️ <i>Не является финансовой рекомендацией </i>"
+            f"⚠️ <i>Не является финансовой рекомендацией</i>"
         ),
         'direction': direction,
         'message_key': f"{symbol}_{tf_api}_{direction}"
@@ -519,7 +534,7 @@ def monitor_trades_loop(send_to_subscribers_func):
         
         time.sleep(MONITOR_INTERVAL_MINUTES * 60)
 
-# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (24/7) =================
+# ================= ГЛАВНЫЙ ЦИКЛ СКАНЕРА (24/7 + ФИЛЬТР ПАМПОВ) =================
 def scanner_loop(send_to_subscribers_func):
     print("🚀 Сканер запущен (режим 24/7)")
     load_active_trades_from_file()
@@ -533,7 +548,7 @@ def scanner_loop(send_to_subscribers_func):
         now = datetime.now()
         print(f"\n⏰ [{now.strftime('%H:%M')}] Цикл...")
         
-        gainers, losers = get_pump_dump_radar(10)
+        gainers, losers, change_map = get_pump_dump_radar(10)
         radar_symbols = [g['symbol'] for g in gainers] + [l['symbol'] for l in losers]
         
         radar_dict = {}
@@ -551,6 +566,12 @@ def scanner_loop(send_to_subscribers_func):
         print("📅 Сканирую Месяц...")
         
         for symbol in symbols:
+            # ✅ ФИЛЬТР ПАМПОВ: монета в истерике за 24ч → пропускаем
+            if USE_EVENT_FILTER:
+                change = change_map.get(symbol)
+                if change is not None and abs(change) > MAX_24H_CHANGE_PERCENT:
+                    continue
+            
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
             
             df, source = get_market_multi(symbol, "1M")
@@ -570,6 +591,12 @@ def scanner_loop(send_to_subscribers_func):
         print("📆 Сканирую Неделю...")
         
         for symbol in symbols:
+            # ✅ ФИЛЬТР ПАМПОВ: монета в истерике за 24ч → пропускаем
+            if USE_EVENT_FILTER:
+                change = change_map.get(symbol)
+                if change is not None and abs(change) > MAX_24H_CHANGE_PERCENT:
+                    continue
+            
             if has_active_trade_for_symbol(symbol) or has_sent_signal_for_symbol(symbol): continue
             
             df, source = get_market_multi(symbol, "1W")
