@@ -1,71 +1,79 @@
 import json
 import os
 
-STATS_FILE = "trading_stats.json"
+# ================= 💾 ПАПКА ДЛЯ ДАННЫХ (VOLUME) =================
+DATA_DIR = os.environ.get('DATA_DIR', '.')
+try:
+    os.makedirs(DATA_DIR, exist_ok=True)
+except Exception:
+    pass
 
-def get_stats():
+STATS_FILE = os.path.join(DATA_DIR, "trading_stats.json")
+
+# ================= 🌱 ЧЕСТНЫЙ СТАРТ С НУЛЯ =================
+DEFAULT_STATS = {
+    "total_signals": 0,
+    "wins": 0,
+    "losses": 0,
+    "active_trades": 0
+}
+
+def load_stats():
     if os.path.exists(STATS_FILE):
         try:
             with open(STATS_FILE, 'r', encoding='utf-8') as f:
                 return json.load(f)
-        except:
+        except Exception:
             pass
-    
-    initial_stats = {
-        'total_signals': 0,
-        'wins': 0,
-        'losses': 0,
-        'active_trades': 0
-    }
-    save_stats(initial_stats)
-    return initial_stats
+    stats = dict(DEFAULT_STATS)
+    save_stats(stats)
+    return stats
 
 def save_stats(stats):
-    with open(STATS_FILE, 'w', encoding='utf-8') as f:
-        json.dump(stats, f, indent=2, ensure_ascii=False)
+    try:
+        with open(STATS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(stats, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print(f"❌ Ошибка сохранения статистики: {e}")
 
 def increment_total_signals():
-    stats = get_stats()
-    stats['total_signals'] += 1
-    save_stats(stats)
-
-def increment_wins():
-    stats = get_stats()
-    stats['wins'] += 1
-    stats['active_trades'] = max(0, stats['active_trades'] - 1)
-    save_stats(stats)
-
-def increment_losses():
-    stats = get_stats()
-    stats['losses'] += 1
-    stats['active_trades'] = max(0, stats['active_trades'] - 1)
+    stats = load_stats()
+    stats['total_signals'] = stats.get('total_signals', 0) + 1
     save_stats(stats)
 
 def increment_active_trades():
-    stats = get_stats()
-    stats['active_trades'] += 1
+    stats = load_stats()
+    stats['active_trades'] = stats.get('active_trades', 0) + 1
     save_stats(stats)
 
-def get_win_rate():
-    stats = get_stats()
-    total_closed = stats['wins'] + stats['losses']
-    if total_closed == 0:
-        return 0.0
-    return (stats['wins'] / total_closed) * 100
+def increment_wins():
+    stats = load_stats()
+    stats['wins'] = stats.get('wins', 0) + 1
+    stats['active_trades'] = max(0, stats.get('active_trades', 0) - 1)
+    save_stats(stats)
+
+def increment_losses():
+    stats = load_stats()
+    stats['losses'] = stats.get('losses', 0) + 1
+    stats['active_trades'] = max(0, stats.get('active_trades', 0) - 1)
+    save_stats(stats)
 
 def format_stats_message():
-    stats = get_stats()
-    win_rate = get_win_rate()
+    stats = load_stats()
+    wins = stats.get('wins', 0)
+    losses = stats.get('losses', 0)
+    closed = wins + losses
+    winrate = (wins / closed * 100) if closed > 0 else 0
     
-    text = (
-        f"📊 <b>Статистика Limit Trading Bot</b>\n\n"
-        f"📈 <b>Отправлено сигналов:</b> {stats['total_signals']}\n"
-        f"🏆 <b>Закрыто по Тейку:</b> {stats['wins']}\n"
-        f" <b>Закрыто по Стопу:</b> {stats['losses']}\n"
-        f"📊 <b>Винрейт:</b> {win_rate:.1f}%\n"
-        f"⚡ <b>Сейчас в работе:</b> {stats['active_trades']} сделок\n\n"
+    return (
+        f"🤖 <b>СТАТИСТИКА</b>\n"
+        f"🗓 Честная статистика с 06.08.2026\n\n"
+        f"📈 Отправлено сигналов: {stats.get('total_signals', 0)}\n"
+        f"🏆 Закрыто по Тейку: {wins}\n"
+        f"🛑 Закрыто по Стопу: {losses}\n"
+        f"📊 Винрейт: {winrate:.1f}%\n"
+        f"⚡ Сейчас в работе: {stats.get('active_trades', 0)} сделок\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚠️ <i>Статистика обновляется в реальном времени</i>"
+        f"Мы показываем ВСЕ сделки, включая убыточные.\n"
+        f"⚠️ Статистика обновляется в реальном времени"
     )
-    
-    return text
