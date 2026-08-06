@@ -10,19 +10,24 @@ except Exception:
 
 STATS_FILE = os.path.join(DATA_DIR, "trading_stats.json")
 
-# ================= 🌱 ЧЕСТНЫЙ СТАРТ С НУЛЯ =================
+# ================= 🌱 СВЕРКА С РЕАЛЬНОСТЬЮ =================
+SEED_VERSION = 2
+
 DEFAULT_STATS = {
-    "total_signals": 0,
+    "seed_version": SEED_VERSION,
+    "total_signals": 25,
     "wins": 0,
     "losses": 0,
-    "active_trades": 0
+    "active_trades": 25
 }
 
 def load_stats():
     if os.path.exists(STATS_FILE):
         try:
             with open(STATS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                stats = json.load(f)
+            if stats.get('seed_version') == SEED_VERSION:
+                return stats
         except Exception:
             pass
     stats = dict(DEFAULT_STATS)
