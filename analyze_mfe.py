@@ -35,13 +35,12 @@ def get_candles_bingx(symbol, interval, limit=500):
 
 def calculate_mfe(trade, df):
     """Рассчитать Maximum Favorable Excursion (MFE)"""
-    entry_price = trade['entry']
+    entry_price = float(trade['entry'])
     direction = trade['direction']
-    tp = trade['tp']
+    tp = float(trade['tp'])
     
     trade_time = datetime.fromisoformat(trade['timestamp'])
     
-    # ✅ ИСПРАВЛЕНО: берём свечу, в которую попал вход, и все после неё
     mask_before = df.index <= trade_time
     if mask_before.any():
         start = df.index[mask_before][-1]
@@ -53,16 +52,16 @@ def calculate_mfe(trade, df):
         return None
     
     if direction == "LONG":
-        max_price = df_after['high'].max()
-        mfe_percent = (max_price - entry_price) / entry_price * 100
-        tp_percent = (tp - entry_price) / entry_price * 100
+        max_price = float(df_after['high'].max())
+        mfe_percent = float((max_price - entry_price) / entry_price * 100)
+        tp_percent = float((tp - entry_price) / entry_price * 100)
     else:  # SHORT
-        min_price = df_after['low'].min()
-        mfe_percent = (entry_price - min_price) / entry_price * 100
-        tp_percent = (entry_price - tp) / entry_price * 100
+        min_price = float(df_after['low'].min())
+        mfe_percent = float((entry_price - min_price) / entry_price * 100)
+        tp_percent = float((entry_price - tp) / entry_price * 100)
     
-    reached_tp = mfe_percent >= tp_percent
-    overshoot_percent = mfe_percent - tp_percent
+    reached_tp = bool(mfe_percent >= tp_percent)
+    overshoot_percent = float(mfe_percent - tp_percent)
     
     return {
         'mfe_percent': round(mfe_percent, 2),
@@ -91,7 +90,6 @@ def analyze_trades():
         
         print(f"\n[{i}/{len(closed_trades)}] Анализирую {symbol}...")
         
-        # ✅ Берём 4-часовые свечи для точности
         df = get_candles_bingx(symbol, "4h")
         if df is None:
             print(f"  ⚠️ Не удалось загрузить данные для {symbol}")
@@ -106,10 +104,10 @@ def analyze_trades():
             'symbol': symbol,
             'timeframe': trade['timeframe_api'],
             'direction': trade['direction'],
-            'entry': trade['entry'],
-            'tp': trade['tp'],
+            'entry': float(trade['entry']),
+            'tp': float(trade['tp']),
             'status': trade['status'],
-            'pnl_percent': trade.get('pnl_percent'),
+            'pnl_percent': float(trade.get('pnl_percent', 0)),
             'mfe_percent': mfe_data['mfe_percent'],
             'tp_percent': mfe_data['tp_percent'],
             'reached_tp': mfe_data['reached_tp'],
