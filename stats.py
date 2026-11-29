@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime
 
 # ================= 💾 ПАПКА ДЛЯ ДАННЫХ (VOLUME) =================
 DATA_DIR = os.environ.get('DATA_DIR', '.')
@@ -10,16 +11,18 @@ except Exception:
 
 STATS_FILE = os.path.join(DATA_DIR, "trading_stats.json")
 
-# ================= 🌱 СВЕРКА С РЕАЛЬНОСТЬЮ =================
-SEED_VERSION = 2
+# ================= 🌱 ОБНУЛЕНИЕ СТАТИСТИКИ С СЕГОДНЯШНЕЙ ДАТЫ =================
+SEED_VERSION = 3
 
-DEFAULT_STATS = {
-    "seed_version": SEED_VERSION,
-    "total_signals": 25,
-    "wins": 0,
-    "losses": 0,
-    "active_trades": 25
-}
+def default_stats():
+    return {
+        "seed_version": SEED_VERSION,
+        "total_signals": 0,
+        "wins": 0,
+        "losses": 0,
+        "active_trades": 0,
+        "start_date": datetime.now().strftime('%d.%m.%Y')
+    }
 
 def load_stats():
     if os.path.exists(STATS_FILE):
@@ -30,7 +33,7 @@ def load_stats():
                 return stats
         except Exception:
             pass
-    stats = dict(DEFAULT_STATS)
+    stats = default_stats()
     save_stats(stats)
     return stats
 
@@ -51,6 +54,11 @@ def increment_active_trades():
     stats['active_trades'] = stats.get('active_trades', 0) + 1
     save_stats(stats)
 
+def decrement_active_trades():
+    stats = load_stats()
+    stats['active_trades'] = max(0, stats.get('active_trades', 0) - 1)
+    save_stats(stats)
+
 def increment_wins():
     stats = load_stats()
     stats['wins'] = stats.get('wins', 0) + 1
@@ -67,16 +75,14 @@ def format_stats_message():
     stats = load_stats()
     wins = stats.get('wins', 0)
     losses = stats.get('losses', 0)
-    closed = wins + losses
-    winrate = (wins / closed * 100) if closed > 0 else 0
+    start = stats.get('start_date', datetime.now().strftime('%d.%m.%Y'))
     
     return (
         f"🤖 <b>СТАТИСТИКА</b>\n"
-        f"🗓 Честная статистика с 06.08.2026\n\n"
+        f"🗓 Честная статистика с {start}\n\n"
         f"📈 Отправлено сигналов: {stats.get('total_signals', 0)}\n"
         f"🏆 Закрыто по Тейку: {wins}\n"
         f"🛑 Закрыто по Стопу: {losses}\n"
-        f"📊 Винрейт: {winrate:.1f}%\n"
         f"⚡ Сейчас в работе: {stats.get('active_trades', 0)} сделок\n\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"Мы показываем ВСЕ сделки, включая убыточные.\n"
